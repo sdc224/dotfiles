@@ -22,6 +22,7 @@ CA_NAME="dotfiles-corp-ca.pem"
 CA_VM_PATH="/etc/pki/ca-trust/source/anchors/$CA_NAME"
 KEYCHAIN="${DOTFILES_CA_KEYCHAIN:-/Library/Keychains/System.keychain}"
 EXTRA_CA_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/ca"
+START_TIMEOUT="${DOTFILES_PODMAN_START_TIMEOUT:-300}"
 export PATH="$MISE_DIR/shims:$HOME/.local/bin:$PATH"
 
 problems=0
@@ -98,19 +99,49 @@ init_machine() {
   rm -f "$log"
 }
 
+# `podman machine start` with a deadline: a VM whose first boot failed sits
+# in the emergency shell and start never returns.
+run_start() {
+  local log="$1" pid i
+  podman machine start "$MACHINE" >"$log" 2>&1 &
+  pid=$!
+  for ((i = 0; i < START_TIMEOUT; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      return
+    fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  echo "Error: no answer after ${START_TIMEOUT}s (VM stuck while booting)" >>"$log"
+  return 124
+}
+
+# start_machine [fresh]: "fresh" means setup created the machine just now.
 start_machine() {
   machine_running && return 0
-  local log
+  local log cause
   log="$(mktemp)"
-  if podman machine start "$MACHINE" >"$log" 2>&1; then
+  if run_start "$log"; then
     ok "machine $MACHINE started"
-  else
-    bad "could not start the Podman machine" "$(grep -iE 'error' "$log" | tail -1)" \
-      "podman machine start $MACHINE   (if it keeps failing: podman machine rm -f $MACHINE && dotfiles-containers setup)"
     rm -f "$log"
-    return 1
+    return 0
   fi
+  cause="$(grep -iE 'error' "$log" | tail -1)"
   rm -f "$log"
+  podman machine stop "$MACHINE" >/dev/null 2>&1
+  if [ "${1:-}" = fresh ]; then
+    # First boot (Ignition) failed. A machine that never booted holds no
+    # containers or images, so recreating it loses nothing. Once only.
+    info "first boot of $MACHINE failed (${cause:-no error text}); recreating it once"
+    podman machine rm -f "$MACHINE" >/dev/null 2>&1
+    init_machine && start_machine
+    return
+  fi
+  bad "could not start the Podman machine" "${cause:-no error text}" \
+    "podman machine start $MACHINE   (if it keeps failing: podman machine rm -f $MACHINE && dotfiles-containers setup; this deletes its containers and images)"
+  return 1
 }
 
 # Corporate TLS inspection (Zscaler) re-signs registry traffic; the VM must
@@ -172,7 +203,7 @@ docker_context() {
   fi
   if [ -z "$current" ]; then
     docker context create podman --description "Podman machine $MACHINE" \
-      --docker "host=unix://$sock" >/dev/null
+      --docker "host=unix://$sock" >/dev/null 2>&1
   elif [ "$current" != "unix://$sock" ]; then
     docker context update podman --docker "host=unix://$sock" >/dev/null
   fi
@@ -248,8 +279,12 @@ cmd_setup() {
   echo "containers: Podman"
   platform_ok || return 0
   tools_ok || return 1
-  machine_exists || init_machine || return 1
-  start_machine || return 1
+  local fresh=""
+  if ! machine_exists; then
+    init_machine || return 1
+    fresh=fresh
+  fi
+  start_machine "$fresh" || return 1
   ca_sync
   docker_context
   docker_plugins setup

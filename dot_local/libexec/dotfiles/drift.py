@@ -41,6 +41,13 @@ DENY_LABELED = {("cask", "docker")}
 def denied(label: str, name: str) -> bool:
     return name in DENY or (label, name) in DENY_LABELED
 
+
+# Approved but dropped from the repo on purpose: suggest removal, never
+# re-adoption. Multiplexers hijack IDE/agent terminals (VS Code, Grok Build,
+# Claude); Ghostty does tabs and splits.
+RETIRED = {"zellij": "confuses IDE and agent terminals; Ghostty does tabs/splits",
+           "tmux": "confuses IDE and agent terminals; Ghostty does tabs/splits"}
+
 # Known brew probe failures -> exact fix (keyed by the first 40 chars).
 BREW_FIX = {
     "Error: Homebrew's master branch is no lo": "git -C \"$(brew --repo)\" checkout -B main origin/main && brew update",
@@ -278,6 +285,11 @@ def print_report(d: dict) -> None:
         say(f"\n⛔ not approved, remove ({len(blocked)}):")
         for label, name in blocked:
             say(f"    {label:8} {name:32} {REMOVE[label].format(name)}")
+    retired = [(lb, n) for lb, n in d["extra"] if n in RETIRED]
+    if retired:
+        say(f"\n− removed from the repo on purpose ({len(retired)}):")
+        for label, name in retired:
+            say(f"    {label:8} {name:32} {REMOVE[label].format(name)}   ({RETIRED[name]})")
     if d["extra"]:
         say(f"\n+ installed by hand, not in any manifest ({len(d['extra'])}):")
         for label, name in d["extra"]:
@@ -352,14 +364,15 @@ def adopt(d: dict, target: pathlib.Path | None = None) -> list[str]:
     keys = {"brew": ("brew", "formulae"), "cask": ("cask", "casks"),
             "flatpak": ("flatpak", "packages")}
     for label, (section, key) in keys.items():
-        names = [n for lb, n in d["extra"] if lb == label and not denied(lb, n)]
+        names = [n for lb, n in d["extra"]
+                 if lb == label and not denied(lb, n) and n not in RETIRED]
         if not names:
             continue
         rel = manifest_for(label, d["profile"])
         if add_to_toml(dest / rel, section, key, names):
             print(f"✓ added {', '.join(names)} to {rel} [{section}]")
             changed.append(rel)
-    mise_extra = [n for lb, n in d["extra"] if lb == "mise"]
+    mise_extra = [n for lb, n in d["extra"] if lb == "mise" and n not in RETIRED]
     if mise_extra:
         print("· mise tools are not auto-added (the config is a template). Add to "
               "dot_config/mise/config.toml.tmpl:")

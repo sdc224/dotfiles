@@ -97,7 +97,6 @@ row "du / df" "dust / duf" dust
 row "gping <host>" "ping with a live graph"
 row "doggo <domain>" "DNS lookup (dig replacement)"
 row "ld" "lazydocker: containers UI" lazydocker
-row "zellij" "terminal multiplexer for SSH sessions"
 row "sysinfo" "fastfetch system summary" fastfetch
 
 h "Containers (Podman; docker CLI works unchanged)"

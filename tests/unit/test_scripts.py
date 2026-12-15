@@ -28,6 +28,7 @@ SCRIPTS = [
     "run_onchange_after_36-rules.sh.tmpl",
     "run_once_after_40-enable-schedulers.sh.tmpl",
     "run_after_99-summary.sh.tmpl",
+    "dot_local/bin/executable_dotfiles-containers",
     "dot_local/bin/executable_dotfiles-sync",
     "dot_local/bin/executable_dotfiles-auto-update",
     "dot_local/bin/executable_dotfiles-doctor",
@@ -38,6 +39,7 @@ SCRIPTS = [
 # Hooks that deliberately never abort the apply: failures go to report.tsv
 # and the summary instead, so they use `set -uo pipefail` (no -e).
 NO_ERREXIT = (
+    "executable_dotfiles-containers",
     "executable_dotfiles-auto-update",
     "run_after_10-install-packages.sh.tmpl",
     "run_after_15-linux-apps.sh.tmpl",
@@ -246,8 +248,53 @@ class WorkspaceScriptTest(unittest.TestCase):
         self.assertIn("zoxide add", self.TEXT)
 
 
+class VariableBoundaryTest(unittest.TestCase):
+    def test_no_variable_runs_into_non_ascii(self) -> None:
+        # "$R✗" breaks without a UTF-8 locale (launchd, fresh installs): bash
+        # takes the first byte of ✗ as part of the name -> unbound variable.
+        import re
+
+        pattern = re.compile(rb"\$[A-Za-z_][A-Za-z0-9_]*[\x80-\xff]")
+        for script in SCRIPTS:
+            for n, line in enumerate((REPO / script).read_bytes().splitlines(), 1):
+                self.assertIsNone(
+                    pattern.search(line), f"{script}:{n} use ${{VAR}} before non-ASCII"
+                )
+
+
 class SummaryScriptTest(unittest.TestCase):
     TEXT = read("run_after_99-summary.sh.tmpl")
+
+    def test_failure_listed_without_utf8_locale(self) -> None:
+        import tempfile
+
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("bash not available")
+        state = pathlib.Path(tempfile.mkdtemp()) / "dotfiles"
+        state.mkdir()
+        (state / "report.tsv").write_text(
+            "ok\tmise\tall tools\tinstalled\n"
+            "failed\tcontainers\tpodman\tcould not start the Podman machine\n"
+        )
+        (state / "welcomed").write_text("")
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(state.parent),
+            "XDG_STATE_HOME": str(state.parent),
+            "LC_ALL": "C",
+        }
+        proc = subprocess.run(
+            [bash, str(REPO / "run_after_99-summary.sh.tmpl")],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("unbound variable", proc.stderr)
+        self.assertIn("could not start the Podman machine", proc.stdout)
+        self.assertIn("fix:   dotfiles-containers setup", proc.stdout)
 
     def test_reads_report_and_lists_failures_with_fix(self) -> None:
         self.assertIn("report.tsv", self.TEXT)

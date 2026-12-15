@@ -36,7 +36,7 @@ echo
 if [ "$FAILED" -gt 0 ] || [ "$MANUAL" -gt 0 ]; then
   awk -F'\t' '$1 == "failed" || $1 == "manual" || $1 == "skipped"' "$REPORT" |
     while IFS=$'\t' read -r status backend name cause; do
-      mark="$Y-$N"; [ "$status" = failed ] && mark="$R✗$N"
+      mark="$Y-$N"; [ "$status" = failed ] && mark="${R}✗${N}"
       printf '  %s %s %s\n      cause: %s\n' "$mark" "$backend" "$name" "${cause:-unknown}"
       [ "$status" = failed ] && printf '      fix:   %s\n' "$(fix_for "$backend" "$name" "$cause")"
     done
