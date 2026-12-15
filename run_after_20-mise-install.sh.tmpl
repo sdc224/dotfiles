@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Install every mise tool from dot_config/mise/config.toml on each apply.
+# Already-installed tools are a sub-second no-op, so failures self-heal.
+# Mise config hash: {{ include "dot_config/mise/config.toml.tmpl" | sha256sum }}
+set -uo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+if ! command -v mise &>/dev/null; then
+  echo "mise-install: ✗ mise not found. Fix: curl https://mise.run | sh && chezmoi apply" >&2
+  exit 0
+fi
+
+# Prefer an already-exported token (CI: MISE_GITHUB_TOKEN / GITHUB_TOKEN), then
+# `gh auth` on a logged-in machine. Unauthenticated installs hit the 60/hr
+# GitHub API cap — fatal on shared CI runner IPs.
+if [ -z "${MISE_GITHUB_TOKEN:-}${GITHUB_TOKEN:-}${GITHUB_API_TOKEN:-}" ]; then
+  if command -v gh &>/dev/null && gh auth token &>/dev/null 2>&1; then
+    GITHUB_TOKEN="$(gh auth token)"
+    export GITHUB_TOKEN
+  fi
+fi
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE/report.tsv"
+mkdir -p "$STATE"
+[ -f "$REPORT" ] && awk -F'\t' '$2 != "mise"' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+
+LOG="$(mktemp)"
+if mise install --yes >"$LOG" 2>&1; then
+  grep -v '^mise all tools are installed' "$LOG" || true
+  printf 'ok\tmise\tall tools\tinstalled\n' >>"$REPORT"
+else
+  tail -20 "$LOG" >&2
+  # mise keeps going after a failed tool and lists them at the end.
+  grep -E '^mise ERROR|failed to install' "$LOG" | sed -E 's/\x1b\[[0-9;]*m//g' | head -20 |
+    while IFS= read -r line; do printf 'failed\tmise\t%s\t%s\n' "$(echo "$line" | grep -oE '[a-z0-9:/_.-]+@[^ :]+' | head -1)" "$line" >>"$REPORT"; done
+  grep -q $'^failed\tmise' "$REPORT" || printf 'failed\tmise\tinstall\t%s\n' "$(tail -1 "$LOG")" >>"$REPORT"
+  echo "mise-install: ✗ some tools failed; details in the summary. Retry: mise install" >&2
+fi
+rm -f "$LOG"
+mise reshim >/dev/null 2>&1 || true
+exit 0

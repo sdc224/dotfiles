@@ -1,63 +1,28 @@
 #!/usr/bin/env bash
-# Deploy unified Ctrl-first keys to every IDE. Re-runs when sources change.
-# keybindings hash: {{ include "dot_config/ide/keybindings.json" | sha256sum }}
-# intellij keymap hash: {{ include "dot_config/ide/intellij/DarculaCopy.xml" | sha256sum }}
+# Deploy Windows-style keybindings to every VS Code-family editor.
+# Sources are generated from VS Code's own defaults by tools/gen-keymaps.py.
+# macOS hash: {{ include "dot_config/ide/keybindings.macos.json" | sha256sum }}
+# linux hash: {{ include "dot_config/ide/keybindings.linux.json" | sha256sum }}
 set -euo pipefail
 
 SRC_DIR="${CHEZMOI_SOURCE_DIR:-$HOME/.local/share/chezmoi}/dot_config/ide"
-if [ ! -d "$SRC_DIR" ]; then
-  SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo .)"
-  SRC_DIR="$SCRIPT_DIR/dot_config/ide"
-fi
-
-OS="$(uname -s)"
-if [ "$OS" = "Darwin" ]; then
+if [ "$(uname -s)" = "Darwin" ]; then
   BASE="$HOME/Library/Application Support"
+  SRC="$SRC_DIR/keybindings.macos.json"
 else
-  BASE="$HOME/.config"
+  BASE="${XDG_CONFIG_HOME:-$HOME/.config}"
+  SRC="$SRC_DIR/keybindings.linux.json"
 fi
+[ -f "$SRC" ] || { echo "ide-keys: ✗ missing $SRC (re-run tools/gen-keymaps.py)" >&2; exit 1; }
 
-deploy_json() {
-  local src="$1" dest_dir="$2"
-  mkdir -p "$dest_dir"
-  if [ -f "$dest_dir/keybindings.json" ]; then
-    if command -v cmp >/dev/null 2>&1; then
-      if ! cmp -s "$src" "$dest_dir/keybindings.json"; then
-        cp "$dest_dir/keybindings.json" "$dest_dir/keybindings.json.backup.$(date +%Y%m%dT%H%M%S)"
-      fi
-    elif [ "$(cksum <"$src")" != "$(cksum <"$dest_dir/keybindings.json")" ]; then
-      cp "$dest_dir/keybindings.json" "$dest_dir/keybindings.json.backup.$(date +%Y%m%dT%H%M%S)"
-    fi
+# User-data folder names: VS Code, Grok Build (kept Cursor's folder after the
+# rename), Antigravity IDE, Antigravity 2.0.
+for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"; do
+  dest="$BASE/$app/User"
+  mkdir -p "$dest"
+  if [ -f "$dest/keybindings.json" ] && ! cmp -s "$SRC" "$dest/keybindings.json"; then
+    cp "$dest/keybindings.json" "$dest/keybindings.json.backup.$(date +%Y%m%dT%H%M%S)"
   fi
-  cp "$src" "$dest_dir/keybindings.json"
-  echo "ide-keys: keybindings -> $dest_dir"
-}
-
-if [ -f "$SRC_DIR/keybindings.json" ]; then
-  for app in Code Cursor Windsurf; do
-    # Code -> "Code", Cursor -> "Cursor", Windsurf -> "Windsurf" on both OSes.
-    deploy_json "$SRC_DIR/keybindings.json" "$BASE/$app/User"
-  done
-fi
-
-{{ if or .is_work .install_intellij -}}
-# IntelliJ keymap: work-only (personal trials set install_intellij=true).
-if [ -f "$SRC_DIR/intellij/DarculaCopy.xml" ]; then
-  if [ "$OS" = "Darwin" ]; then
-    JB_BASES=("$HOME/Library/Application Support/JetBrains")
-  else
-    JB_BASES=("$HOME/.config/JetBrains")
-  fi
-  for jb in "${JB_BASES[@]}"; do
-    [ -d "$jb" ] || continue
-    for product in "$jb"/*/; do
-      [ -d "$product" ] || continue
-      mkdir -p "${product}keymaps"
-      cp "$SRC_DIR/intellij/DarculaCopy.xml" "${product}keymaps/DarculaCopy.xml"
-      echo "ide-keys: intellij keymap -> ${product}keymaps"
-    done
-  done
-fi
-{{ else -}}
-echo "ide-keys: skipping IntelliJ keymap (personal profile, install_intellij=false)"
-{{ end -}}
+  cp "$SRC" "$dest/keybindings.json"
+  echo "ide-keys: ✓ $app"
+done

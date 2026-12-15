@@ -2,18 +2,12 @@
 # GLOBAL CONFIGS (Load in all terminals: Ghostty, iTerm, VSCode, etc.)
 # =========================================================================
 
-# PATH & Environment
-export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:$PATH"
-export PATH="$PATH":"$HOME/.pub-cache/bin"
-# Homebrew: login shells get this from ~/.zprofile. Many IDE terminals are
-# non-login and only source ~/.zshrc — wire brew here too (skip if already on PATH).
-if ! command -v brew &>/dev/null; then
-  if [[ -x /opt/homebrew/bin/brew ]]; then
-    eval "$(/opt/homebrew/bin/brew shellenv)"
-  elif [[ -x /usr/local/bin/brew ]]; then
-    eval "$(/usr/local/bin/brew shellenv)"
-  fi
+# PATH & Environment (~/.zprofile sets Homebrew + mise for login shells; IDE
+# terminals are often non-login, so repeat the essentials here).
+if [[ -z $HOMEBREW_PREFIX && "$(uname -s)" == Darwin ]]; then
+  source "$HOME/.zprofile"
 fi
+export PATH="$HOME/.local/bin:$HOME/bin:$HOME/.grok/bin:$PATH:$HOME/.pub-cache/bin"
 export EDITOR='code --wait'
 export VISUAL='code'
 export SHELL='/bin/zsh'
@@ -70,6 +64,12 @@ export PATH="$HOME/.local/share/mise/shims:$PATH"
 if command -v mise &>/dev/null; then
   eval "$(mise activate zsh)"
 fi
+typeset -U path PATH
+
+# Workspace layout: ~/Programming/{Work,Personal}. See `dotfiles-help`.
+export PROGRAMMING="$HOME/Programming"
+export WORK="$PROGRAMMING/Work"
+export PERSONAL="$PROGRAMMING/Personal"
 
 # =========================================================================
 # INTERACTIVE SHELL CONFIGS
@@ -99,14 +99,31 @@ if [[ $- == *i* ]]; then
     zinit ice wait"0f" lucid; zinit snippet OMZP::git
   fi
 
-  # Shell Integration (FZF, Zoxide, Atuin)
+  # Shell Integration (FZF, Zoxide, Atuin, Carapace)
+  # zoxide replaces cd: `cd proj` jumps to the best-ranked match, `cdi` picks.
   if command -v zoxide &>/dev/null; then
     eval "$(zoxide init zsh --cmd cd)"
     alias z='cd'
     alias zi='cdi'
   fi
   command -v fzf &>/dev/null && eval "$(fzf --zsh)"
-  command -v atuin &>/dev/null && eval "$(atuin init zsh)"
+  # Atuin owns Ctrl+R only; Up/Down stay with zsh (multi-line aware, below).
+  command -v atuin &>/dev/null && eval "$(atuin init zsh --disable-up-arrow)"
+  # compdef comes from zinit (queued until its turbo compinit runs).
+  if command -v carapace &>/dev/null && (( $+functions[compdef] )); then
+    export CARAPACE_BRIDGES='zsh,bash'
+    zstyle ':completion:*' format $'\e[2;37mCompleting %d\e[m'
+    source <(carapace _carapace zsh)
+  fi
+
+  # Workspace jumps (also see `proj` and `gclone` in ~/.zsh_aliases)
+  hash -d prog="$PROGRAMMING" work="$WORK" personal="$PERSONAL"   # cd ~work
+
+  # First interactive shell after setup: show what this terminal can do.
+  if [[ -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/show-welcome" ]]; then
+    rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/show-welcome"
+    command -v dotfiles-help &>/dev/null && dotfiles-help --short
+  fi
 
   # Completion styles
   zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
@@ -117,6 +134,49 @@ if [[ $- == *i* ]]; then
   zstyle ':fzf-tab:complete:(cd|z):*' fzf-preview 'eza -1 --icons --color=always --group-directories-first $realpath 2>/dev/null'
   zstyle ':fzf-tab:complete:ls:*' fzf-preview 'eza -1 --icons --color=always $realpath 2>/dev/null'
   zstyle ':fzf-tab:complete:cat:*' fzf-preview 'bat --style=numbers --color=always --line-range :200 $realpath 2>/dev/null'
+
+  # Keyboard: every key works the same in Ghostty, VS Code/Zed terminals,
+  # macOS Terminal and over SSH. Bind both the terminfo sequence and the
+  # raw xterm fallbacks, and turn on application mode while editing so the
+  # terminfo sequences are the ones the terminal actually sends.
+  bindkey -e
+  autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+  zle -N up-line-or-beginning-search
+  zle -N down-line-or-beginning-search
+  _bind() { # _bind <widget> <terminfo-cap|-> <sequences...>
+    local widget=$1 cap=$2 seq; shift 2
+    [[ $cap != - && -n ${terminfo[$cap]} ]] && bindkey -- "${terminfo[$cap]}" $widget
+    for seq in "$@"; do bindkey -- "$seq" $widget; done
+  }
+  # Up/Down: move between lines of a multi-line command; on the first/last
+  # line, search history for commands starting with what is typed.
+  _bind up-line-or-beginning-search   kcuu1 '^[[A' '^[OA'
+  _bind down-line-or-beginning-search kcud1 '^[[B' '^[OB'
+  _bind backward-char        kcub1 '^[[D' '^[OD'
+  _bind forward-char         kcuf1 '^[[C' '^[OC'
+  _bind beginning-of-line    khome '^[[H' '^[OH' '^[[1~' '^[[7~'
+  _bind end-of-line          kend  '^[[F' '^[OF' '^[[4~' '^[[8~'
+  _bind delete-char          kdch1 '^[[3~'
+  _bind overwrite-mode       kich1 '^[[2~'
+  _bind beginning-of-buffer-or-history kpp '^[[5~'
+  _bind end-of-buffer-or-history       knp '^[[6~'
+  _bind reverse-menu-complete kcbt '^[[Z'
+  # Word jumps: Ctrl+Arrows (Windows/Linux) and Alt/Option+Arrows (macOS).
+  _bind backward-word - '^[[1;5D' '^[[1;3D' '^[^[[D' '^[b'
+  _bind forward-word  - '^[[1;5C' '^[[1;3C' '^[^[[C' '^[f'
+  _bind backward-kill-word - '^H' '^[^?' '^W'      # Ctrl/Alt+Backspace
+  _bind kill-word          - '^[[3;5~' '^[[3;3~' '^[d'  # Ctrl/Alt+Delete
+  _bind beginning-of-line  - '^[[1;5H'
+  _bind end-of-line        - '^[[1;5F'
+  # Shift+Enter (Ghostty sends ESC+CR) inserts a newline: easy multi-line commands.
+  _bind self-insert-unmeta - '^[^M'
+  unfunction _bind
+  if (( ${+terminfo[smkx]} && ${+terminfo[rmkx]} )); then
+    zle-line-init() { echoti smkx }
+    zle-line-finish() { echoti rmkx }
+    zle -N zle-line-init
+    zle -N zle-line-finish
+  fi
 
   # Fancy Ctrl-Z (toggle between process and shell)
   function fg-fzf() {

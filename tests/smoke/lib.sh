@@ -75,20 +75,26 @@ ensure_brew_on_path() {
 write_smoke_config() {
   # Pre-answer .chezmoi.toml.tmpl prompts without chezmoi init (CI checkouts
   # often lack a usable .git, so `chezmoi init <path>` fails with git clone).
+  # Keys mirror the template's data: profile, is_work, name, email,
+  # personal_email, work_email.
   local profile="$1"
   local is_work=false
-  local install_intellij=false
+  local work_email=""
+  local email="smoke-personal@example.com"
   if [ "$profile" = "work" ]; then
     is_work=true
-    install_intellij=true
+    work_email="smoke-work@example.com"
+    email="$work_email"
   fi
   mkdir -p "$HOME/.config/chezmoi"
   cat >"$HOME/.config/chezmoi/chezmoi.toml" <<EOF
 [data]
-    name = "Smoke Test"
-    email = "smoke@example.com"
+    profile = "${profile}"
     is_work = ${is_work}
-    install_intellij = ${install_intellij}
+    name = "Smoke Test"
+    email = "${email}"
+    personal_email = "smoke-personal@example.com"
+    work_email = "${work_email}"
 EOF
 }
 
@@ -97,17 +103,6 @@ link_source_dir() {
   mkdir -p "$HOME/.local/share"
   ln -sfn "$REPO_ROOT" "$HOME/.local/share/chezmoi"
   log "source -> $HOME/.local/share/chezmoi (-> $REPO_ROOT)"
-}
-
-# ide-keys only copies the IntelliJ keymap into an existing product directory.
-preseed_jetbrains_for_work() {
-  local profile="$1"
-  [ "$profile" = "work" ] || return 0
-  if [ "$SMOKE_OS" = "Darwin" ]; then
-    mkdir -p "$HOME/Library/Application Support/JetBrains/IntelliJIdeaSmoke/keymaps"
-  else
-    mkdir -p "$HOME/.config/JetBrains/IntelliJIdeaSmoke/keymaps"
-  fi
 }
 
 activate_mise() {
@@ -192,6 +187,40 @@ assert_no_brew_cask() {
     fail "brew cask '$cask' should not be installed for this profile"
   fi
   log "ok: brew cask $cask absent"
+}
+
+# Package hooks never fail the apply; they record every result here instead.
+SMOKE_REPORT() { printf '%s' "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/report.tsv"; }
+
+# assert_report_ok <backend> <name>: the dispatcher recorded `ok` for it
+# (installed by us, or already present outside Homebrew).
+assert_report_ok() {
+  local backend="$1" name="$2" rep
+  rep="$(SMOKE_REPORT)"
+  [ -f "$rep" ] || fail "no install report at $rep"
+  if awk -F'\t' -v b="$backend" -v n="$name" '$1 == "ok" && $2 == b && $3 == n {f = 1} END {exit !f}' "$rep"; then
+    log "ok: report $backend $name"
+  else
+    fail "report has no ok row for $backend $name (see $rep)"
+  fi
+}
+
+# No package, app or mise tool may have failed (those rows carry cause + fix).
+assert_report_no_failures() {
+  local rep
+  rep="$(SMOKE_REPORT)"
+  [ -f "$rep" ] || fail "no install report at $rep"
+  if awk -F'\t' '$1 == "failed"' "$rep" | grep -q .; then
+    awk -F'\t' '$1 == "failed"' "$rep" >&2
+    fail "install report lists failures (above)"
+  fi
+  log "ok: install report has no failures"
+}
+
+assert_no_path() {
+  local path="$1"
+  [ ! -e "$path" ] || fail "path should not exist: $path"
+  log "ok: path absent: $path"
 }
 
 assert_log_clean() {

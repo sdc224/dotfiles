@@ -26,9 +26,9 @@ these installs.
 
 | Case | macOS | Fedora | Status |
 |---|---|---|---|
-| work profile installs awscli/mysql/jetbrains-toolbox (not intellij-idea cask) | ✅ | n/a | auto |
+| work profile installs mysql (no Toolbox/Postman/IntelliJ) | ✅ | n/a | auto |
 | personal profile installs neovim/distrobox, no work pkgs | ✅/n/a | ✅ | auto + ci-only |
-| shared casks land on mac (ghostty/vscode/cursor) | ✅ | n/a | auto |
+| shared casks land on mac (ghostty/vscode/zed/grok-build-app/antigravity) | ✅ | n/a | auto |
 | existing unmanaged app/font skips the cask download | ✅ | n/a | unit + manual |
 | COPR ghostty on Fedora | n/a | ✅ | unit (string) + ci-only |
 | flathub remote ensured, flatpak installs | n/a | ✅ | unit + ci-only |
@@ -47,9 +47,7 @@ these installs.
 
 | Case | macOS | Fedora | Status |
 |---|---|---|---|
-| keybindings → Code/Cursor/Windsurf with backup | ✅ | ✅ | auto (render) + manual (real apps) |
-| IntelliJ keymap iff work or `install_intellij` | ✅ | ✅ | auto (render) |
-| personal without flag skips IntelliJ | ✅ | ✅ | auto (render) |
+| keybindings → Code/Cursor(Grok Build)/Antigravity IDE/Antigravity with backup | ✅ | ✅ | auto (render) + manual (real apps) |
 
 ## 5. Schedulers (`run_once_after_40` + units)
 
@@ -89,7 +87,7 @@ these installs.
 ## 8. Work-profile assumptions (cross-cutting)
 | Assumption | Covered by |
 |---|---|
-| IntelliJ/AWS/MySQL never install on personal | auto (`DispatcherExecutionTest`, render) |
+| MySQL and work CLIs never install on personal | auto (`DispatcherExecutionTest`, render) |
 | kubectl never on personal (mise gate) | auto (render both profiles) |
 | MDM apps (Slack/Zoom/Rancher/…) never in manifests | unit (`test_manifests`) + manual Company Portal check |
 | `is_work` defaults true on macOS, false on Linux | unit (`test_templates`) + manual `chezmoi init` |
@@ -115,13 +113,11 @@ scope. Both workflows run Thursday 06:00 UTC (day after Wed brew/mise audit).
 | Core mise tools respond (`node -v`, `rg`, `gh`, …) | ✅ | ✅ | smoke |
 | Managed paths exist (`.zshrc`, mise, ghostty, doctor) | ✅ | ✅ | smoke |
 | Personal dnf apps (`neovim`, `distrobox`, `docker-ce`) | ✅ Fedora | absent | smoke |
-| Flatpak Postman | ✅ Fedora | n/a | smoke |
 | Ghostty (COPR) on PATH | ✅ Fedora | shared-only | smoke |
-| Shared brew formulae + casks (Ghostty, Cursor, fonts, …) | ✅ macOS | ✅ macOS | smoke |
-| Work brew/cask (`awscli`, `mysql`, Toolbox, Postman; not intellij-idea/windsurf) | absent macOS | ✅ macOS | smoke |
+| Shared brew formulae + casks (Ghostty, Zed, Grok Build, Antigravity, fonts, …) | ✅ macOS | ✅ macOS | smoke |
+| Work brew (`mysql`; never Toolbox/Postman/IntelliJ) | absent macOS | ✅ macOS | smoke |
 | `kubectl` via mise | absent | ✅ | smoke |
 | Work DXS rule / personal rule (GEMINI on Linux; Cursor/Claude on macOS) | ✅ | ✅ | smoke |
-| IntelliJ keymap deploy (pre-seeded JetBrains dir) | absent | ✅ | smoke |
 | systemd `enable --now` for docker/timer | shimmed in CI | shimmed | smoke (host = manual) |
 
 ## Adding a new app? Update this plan

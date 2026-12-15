@@ -11,8 +11,9 @@
 #    Yes -> generic manifests:
 #      macOS: dot_config/packages/shared.toml or work.toml [cask] / [brew]
 #      Fedora: [dnf] / [flatpak]  |  Windows: [winget]
-#    Examples: ghostty, vscode, cursor, fonts, postman,
-#    jetbrains-toolbox (work only; IntelliJ via Toolbox), docker CLI, duti.
+#    Examples: ghostty, vscode, zed, grok-build-app, antigravity, fonts, duti.
+#    Linux GUI apps without a distro package: [linux_apps] (named installers).
+#    Not approved, never add: JetBrains Toolbox/IntelliJ, Postman.
 #    (slack, zoom, rancher-desktop are MDM-provided, never in manifests.)
 #    Docker Engine is a Fedora-only exception: its daemon, container runtime,
 #    and matching CLI require DNF packages plus a system service. Do not split
@@ -33,7 +34,7 @@
 #      running dotfiles-sync afterwards. It reports EXTRA-BREW / EXTRA-FLATPAK
 #      drift and opens the reconciling PR.
 #
-# 5. Profile-gated tools (kubectl, IntelliJ today): gated with
+# 5. Profile-gated tools (kubectl, k9s, awscli today): gated with
 #    {{ if .is_work }} in the mise config / deploy scripts. To promote one to
 #    shared, delete the gate (one-line PR); the embedded hashes re-trigger
 #    install everywhere. See docs/MANUAL.md for the kubectl-on-Fedora example.
@@ -52,7 +53,7 @@
 #
 # 6. Agent skills live in dot_config/skills/ (one folder per skill, SKILL.md
 #    with name+description frontmatter) and symlink into the host OS's IDEs:
-#    macOS uses ~/.cursor/skills + ~/.claude/skills; Fedora uses
+#    macOS uses ~/.cursor/skills (Grok Build kept Cursor's folder) + ~/.claude/skills; Fedora uses
 #    ~/.gemini/config/skills + legacy ~/.gemini/antigravity/skills
 #    (Antigravity 2.x global discovery is flaky — both paths maximize hits).
 #    Future IDE? Append SKILL_TARGETS_EXTRA (env) — no script edit needed.

@@ -17,7 +17,11 @@
 #   PROFILE          personal|work (required)
 #   SMOKE_LOG_DIR    log directory (default /tmp/dotfiles-smoke)
 #   SKIP_SYSTEMCTL_SHIM=1  use real systemctl only (needs working systemd)
+#   DOTFILES_ALLOW_ROOT=1  exported below: the Fedora container runs as root
 set -euo pipefail
+
+# install.sh's preflight refuses root unless a container/CI opts in.
+export DOTFILES_ALLOW_ROOT=1
 
 SMOKE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -79,8 +83,6 @@ require_cmd chezmoi
 
 export HOME="${SMOKE_HOME:-$HOME}"
 mkdir -p "$HOME"
-
-preseed_jetbrains_for_work "$PROFILE"
 
 # Non-interactive profile (answers .chezmoi.toml.tmpl prompts). Link checkout
 # as the source — GHA trees often lack .git so we avoid `chezmoi init <path>`.

@@ -101,10 +101,10 @@ job so `unit` stays fast (~0.2s, no `pip install`).
 |---|---|---|
 | `is_work` defaults true on macOS | `test_templates` | — |
 | kubectl in mise iff work | `test_mise_config` | `ChezmoiWorkProfileTest` |
-| awscli/mysql/intellij work-only | `test_manifests` | `DispatcherExecutionTest` |
+| mysql + work mise tools work-only | `test_manifests` | `DispatcherExecutionTest` |
 | gh credential helper personal-only | `test_templates` | `ChezmoiWorkProfileTest` |
 | Rancher/ZIA shell block work-only | `test_templates` | `ChezmoiWorkProfileTest` |
-| IntelliJ keymap iff work or flag | `test_templates` | `ChezmoiWorkProfileTest` |
+| Generated Windows-style keymaps parse, no malformed keys | `test_configs` | `ChezmoiWorkProfileTest` |
 | MDM apps never in manifests | `test_manifests` | — (manual verify) |
 
 ## Bugs the suite has already caught

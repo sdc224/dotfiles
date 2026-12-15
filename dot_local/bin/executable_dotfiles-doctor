@@ -60,13 +60,13 @@ prompt_drift() {
 fix_drift_apply() {
   say "-- converging drift via chezmoi apply..."
   chezmoi apply || return 1
-  [ -z "$(chezmoi status 2>/dev/null || true)" ]
+  [ -z "$(chezmoi status --exclude=scripts 2>/dev/null || true)" ]
 }
 
 fix_drift_record() {
   say "-- recording home into the repo source..."
   chezmoi re-add || return 1
-  [ -z "$(chezmoi status 2>/dev/null || true)" ]
+  [ -z "$(chezmoi status --exclude=scripts 2>/dev/null || true)" ]
 }
 
 # Scheduler enable is idempotent and safe, so it runs unconditionally:
@@ -103,7 +103,7 @@ fi
 
 # 1. Profile: who does chezmoi think this machine is? Parsed from the
 # chezmoi config file directly (execute-template would error on older
-# configs that predate newer prompts like install_intellij).
+# configs that predate newer prompts).
 PROFILE="$(
   python3 - <<'PY' 2>/dev/null || echo "unknown/unknown"
 import tomllib, pathlib
@@ -114,10 +114,25 @@ except Exception:
     data = {}
 def b(v):
     return "unknown" if v is None else str(bool(v)).lower()
-print(b(data.get("is_work")) + "/" + b(data.get("install_intellij")))
+print(b(data.get("is_work")) + "/" + (data.get("personal_email") or "unset"))
 PY
 )"
-say "-- profile: is_work/install_intellij = $PROFILE"
+say "-- profile: is_work/personal_email = $PROFILE"
+
+# 0. Host: OS, CPU, Mac chip, Rosetta (wrong-arch shells install Intel brew).
+if [ "$OS" = "Darwin" ]; then
+  CHIP=intel
+  [ "$(sysctl -in hw.optional.arm64 2>/dev/null)" = 1 ] && CHIP=apple-silicon
+  say "-- host: macOS $(sw_vers -productVersion) $(sysctl -n machdep.cpu.brand_string 2>/dev/null) ($CHIP, shell $(uname -m))"
+  if [ "$(sysctl -in sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+    fail "this shell runs under Rosetta 2 (fix: untick 'Open using Rosetta' for your terminal app)"
+  fi
+  if [ "$CHIP" = apple-silicon ] && [ -x /usr/local/bin/brew ] && [ -x /opt/homebrew/bin/brew ]; then
+    warn "an Intel Homebrew also exists in /usr/local (only /opt/homebrew is used; remove it with the Homebrew uninstall script --path=/usr/local)"
+  fi
+else
+  say "-- host: $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") $(uname -m)"
+fi
 
 # 2. chezmoi itself: installed, source present, drift resolved by choice.
 if command -v chezmoi &>/dev/null; then
@@ -131,11 +146,11 @@ else
   fail "manifests missing under $REPO/dot_config/packages"
 fi
 if command -v chezmoi &>/dev/null; then
-  if [ -z "$(chezmoi status 2>/dev/null || true)" ]; then
+  if [ -z "$(chezmoi status --exclude=scripts 2>/dev/null || true)" ]; then
     ok "chezmoi status clean"
   else
     say "-- drift details:"
-    chezmoi status 2>/dev/null || true
+    chezmoi status --exclude=scripts 2>/dev/null || true
     choice="$(prompt_drift)"
     case "$choice" in
     apply)
@@ -164,7 +179,7 @@ if [ "$OS" = "Darwin" ]; then
   if command -v brew &>/dev/null; then
     ok "homebrew present"
   else
-    fail "homebrew missing (owner: run_once_before_00-bootstrap)"
+    fail "homebrew missing (fix: re-run install.sh; without admin it installs into ~/.homebrew)"
   fi
 elif [ "$OS" = "Linux" ]; then
   if command -v dnf &>/dev/null; then
@@ -232,7 +247,7 @@ else
 fi
 
 # 7. IDE keybindings deployed (only for editors already installed).
-for app in Code Cursor Windsurf; do
+for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"; do
   if [ "$OS" = "Darwin" ]; then
     dir="$HOME/Library/Application Support/$app/User"
   else
@@ -399,6 +414,42 @@ else
   else
     warn "rules: global block missing in ~/.claude/CLAUDE.md (re-run chezmoi apply)"
   fi
+fi
+
+# 10. Git identity matches the folder (includeIf in ~/.gitconfig).
+if [ -d "$HOME/Programming/Personal" ]; then
+  email="$(cd "$HOME/Programming/Personal" && git -c safe.directory='*' config --includes user.email 2>/dev/null || true)"
+  if [ -z "$email" ]; then
+    git init -q "$HOME/Programming/Personal/.doctor-probe" 2>/dev/null
+    email="$(git -C "$HOME/Programming/Personal/.doctor-probe" config user.email 2>/dev/null || true)"
+    rm -rf "$HOME/Programming/Personal/.doctor-probe"
+  fi
+  case "$email" in
+    *intuit*) fail "repos in ~/Programming/Personal commit as $email (fix: dotfiles-init, set personal email)" ;;
+    "") warn "no git email for ~/Programming/Personal (fix: dotfiles-init)" ;;
+    *) ok "git identity in ~/Programming/Personal: $email" ;;
+  esac
+fi
+
+# 11. Ghostty config validates (catches renamed options after upgrades).
+GHOSTTY_BIN="$(command -v ghostty || true)"
+[ -z "$GHOSTTY_BIN" ] && [ -x /Applications/Ghostty.app/Contents/MacOS/ghostty ] && GHOSTTY_BIN=/Applications/Ghostty.app/Contents/MacOS/ghostty
+if [ -n "$GHOSTTY_BIN" ]; then
+  if out="$("$GHOSTTY_BIN" +validate-config 2>&1)"; then
+    ok "ghostty config valid"
+  else
+    fail "ghostty config invalid: $(echo "$out" | head -1)"
+  fi
+else
+  warn "ghostty not installed (fix: chezmoi apply, or see the install summary)"
+fi
+
+# 12. Last install report: anything that failed during chezmoi apply.
+REPORT="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/report.tsv"
+if [ -f "$REPORT" ]; then
+  while IFS=$'\t' read -r status backend name cause; do
+    [ "$status" = failed ] && fail "install: $backend $name — $cause (fix: chezmoi apply)"
+  done <"$REPORT"
 fi
 
 say "== doctor: $((fails)) failure(s), $((warns)) warning(s) =="

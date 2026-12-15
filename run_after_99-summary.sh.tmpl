@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Final word of every `chezmoi apply`: what got installed, what failed and how
+# to fix it, then (first time only) what you can do with the terminal.
+set -uo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE/report.tsv"
+mkdir -p "$STATE"
+[ -f "$REPORT" ] || : >"$REPORT"
+
+if [ -t 1 ]; then R=$'\033[31m' G=$'\033[32m' Y=$'\033[33m' B=$'\033[1m' N=$'\033[0m'; else R='' G='' Y='' B='' N=''; fi
+
+count() { awk -F'\t' -v s="$1" '$1 == s' "$REPORT" | wc -l | tr -d ' '; }
+OK="$(count ok)" FAILED="$(count failed)" MANUAL="$(( $(count manual) + $(count skipped) ))"
+
+fix_for() { # <backend> <name> <cause>: the exact next step for a failure
+  case "$1:$3" in
+    cask:*"already an App"* | cask:*"It seems there is already"*) echo "brew install --cask --force $2   (app exists but not via Homebrew)" ;;
+    cask:*"No available cask"* | cask:*"No Cask with this name"*) echo "the cask was renamed or removed: brew search $2, then update dot_config/packages/*.toml" ;;
+    cask:*"sudo"* | cask:*"password"*) echo "this cask needs admin: run brew install --cask $2 in a terminal and enter your password" ;;
+    cask:* | brew:*) echo "brew install ${1/cask/--cask} $2   (then: chezmoi apply)" ;;
+    mise:*) echo "mise install   (if GitHub rate limits: gh auth login, then retry)" ;;
+    dnf:*) echo "sudo dnf install $2" ;;
+    app:*) echo "chezmoi apply (retries); manual: see run_after_15-linux-apps.sh.tmpl for $2" ;;
+    *) echo "chezmoi apply -v" ;;
+  esac
+}
+
+echo
+printf '%s── dotfiles summary (%s, %s) ──%s\n' "$B" "$(uname -s)" "$(uname -m)" "$N"
+printf '  %s✓ %s ok%s' "$G" "$OK" "$N"
+[ "$MANUAL" -gt 0 ] && printf '   %s- %s need you%s' "$Y" "$MANUAL" "$N"
+[ "$FAILED" -gt 0 ] && printf '   %s✗ %s failed%s' "$R" "$FAILED" "$N"
+echo
+if [ "$FAILED" -gt 0 ] || [ "$MANUAL" -gt 0 ]; then
+  awk -F'\t' '$1 == "failed" || $1 == "manual" || $1 == "skipped"' "$REPORT" |
+    while IFS=$'\t' read -r status backend name cause; do
+      mark="$Y-$N"; [ "$status" = failed ] && mark="$R✗$N"
+      printf '  %s %s %s\n      cause: %s\n' "$mark" "$backend" "$name" "${cause:-unknown}"
+      [ "$status" = failed ] && printf '      fix:   %s\n' "$(fix_for "$backend" "$name" "$cause")"
+    done
+fi
+
+# First successful apply on this machine: leave a welcome card for the next shell.
+if [ ! -f "$STATE/welcomed" ]; then
+  : >"$STATE/welcomed"
+  : >"$STATE/show-welcome"
+  echo
+  command -v dotfiles-help >/dev/null 2>&1 && dotfiles-help --short
+  printf '\nOpen a new terminal (Ghostty) to load everything. %sdotfiles-help%s lists every command.\n' "$B" "$N"
+fi
+exit 0

@@ -5,8 +5,9 @@ module re-states it in testable Python so unit tests can assert 100% of
 the policy surface (mise-first, profile merge, transitive-dep ban) and
 CI can measure coverage on this file. Keep in sync with:
   - docs/DECISION.md
-  - run_onchange_after_10-install-packages.sh.tmpl (PLAN builder)
-  - dotfiles-sync (transitive allowlist)
+  - run_after_10-install-packages.sh.tmpl (PLAN builder)
+  - dot_local/libexec/dotfiles/drift.py (drift engine; no transitive allowlist,
+    it uses `brew leaves --installed-on-request`)
 """
 
 from __future__ import annotations
@@ -36,9 +37,9 @@ BANNED_SYSTEM_BACKENDS = frozenset(
     }
 )
 
-# Brew formulae the dispatcher/sync scripts treat as hidden transitive deps
-# (resolved by brew itself, never declared). Kept identical to the
-# `transitive` set in dotfiles-sync.
+# Brew formulae that are hidden transitive deps of other formulae and must
+# never be declared in a manifest (policy lint only; the drift engine no longer
+# needs a list).
 TRANSITIVE_BREW_DEPS = frozenset(
     {
         "abseil",
@@ -101,7 +102,7 @@ def manifest_entries(data: dict) -> dict[str, list[str]]:
 def merged_plan(shared: dict, overlay: dict) -> list[str]:
     """Merge shared + overlay manifests into ordered backend:name lines.
 
-    Mirrors the python block inside run_onchange_after_10 (dedup, order
+    Mirrors the python block inside run_after_10 (dedup, order
     preserving, shared first).
     """
     seen: set[tuple[str, str]] = set()
@@ -142,18 +143,24 @@ def find_transitive_declarations(data: dict) -> list[str]:
     ]
 
 
-def render_mise_template(text: str, *, is_work: bool) -> str:
-    """Render the single is_work conditional in config.toml.tmpl.
+def render_mise_template(text: str, *, is_work: bool, os_name: str = "darwin") -> str:
+    """Render the simple `{{ if COND }}...{{ end }}` gates in config.toml.tmpl.
 
-    Only the kubectl work-gate uses templating today; everything else is
-    literal. Sufficient for unit tests without invoking chezmoi.
+    Supported conditions: `.is_work` and `eq .chezmoi.os "<os>"`. Gates are
+    flat (never nested). Sufficient for unit tests without invoking chezmoi.
     """
     pattern = re.compile(
-        r"\{\{\s*if\s+\.is_work\s*-\}\}(.*?)\{\{\s*end\s*-\}\}", re.DOTALL
+        r"\{\{-?\s*if\s+(\.is_work|eq\s+\.chezmoi\.os\s+\"(\w+)\")\s*-?\}\}"
+        r"(.*?)\{\{-?\s*end\s*-?\}\}",
+        re.DOTALL,
     )
 
     def _replace(match: re.Match[str]) -> str:
-        return match.group(1) if is_work else ""
+        if match.group(1) == ".is_work":
+            keep = is_work
+        else:
+            keep = match.group(2) == os_name
+        return match.group(3) if keep else ""
 
     return pattern.sub(_replace, text)
 

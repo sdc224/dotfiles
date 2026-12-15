@@ -1,0 +1,7 @@
+{{- if eq .chezmoi.os "darwin" -}}
+{{ include "dot_config/zed/keymap.macos.json" }}
+{{- else -}}
+// Linux: Zed's default Linux keymap + "base_keymap": "VSCode" is already
+// Windows-style, so no overrides are needed.
+[]
+{{ end -}}

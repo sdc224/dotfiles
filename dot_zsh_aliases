@@ -19,9 +19,17 @@ _gui_launch() {
   fi
 }
 
+# Editors (all use the same Windows-style keymap)
 alias code='_gui_launch code'
-alias ag='_gui_launch antigravity'
-alias cr='_gui_launch cursor'
+alias zd='_gui_launch zed'
+alias ag='_gui_launch antigravity'          # Antigravity 2.0 (agent manager)
+alias agi='_gui_launch antigravity-ide'     # Antigravity IDE
+# Grok Build desktop (formerly Cursor). Its CLI launcher is still `cursor`.
+gb() {
+  if command -v cursor &>/dev/null; then _gui_launch cursor "${@:-.}"
+  elif [[ "$(uname -s)" == Darwin ]]; then open -a "Grok Build" "${@:-.}"
+  else echo "gb: Grok Build is not installed (see dotfiles-doctor)" >&2; return 1; fi
+}
 alias slack='_gui_launch slack'
 alias discord='_gui_launch discord'
 alias obsidian='_gui_launch obsidian'
@@ -44,7 +52,7 @@ if command -v procs &>/dev/null; then
   alias ps='procs'
 fi
 
-if command -v bottom &>/dev/null; then
+if command -v btm &>/dev/null; then
   alias top='btm'
   alias htop='btm'
 fi
@@ -61,6 +69,47 @@ if command -v delta &>/dev/null; then
   alias delta='delta --dark'
 fi
 
+command -v tldr &>/dev/null && alias help='tldr'
+command -v xh &>/dev/null && alias http='xh'
+command -v difft &>/dev/null && alias gdt='git -c diff.external=difft diff'
+command -v fastfetch &>/dev/null && alias sysinfo='fastfetch'
+
+# =========================================================================
+# WORKSPACE: ~/Programming/{Work,Personal}
+# =========================================================================
+# cd ~work / ~personal / ~prog work anywhere (named dirs, set in .zshrc).
+alias cdw='cd "$WORK"'
+alias cdp='cd "$PERSONAL"'
+alias cdprog='cd "$PROGRAMMING"'
+
+# proj [query]: fuzzy-pick any repo under ~/Programming and cd into it.
+proj() {
+  local dir
+  dir="$(fd --type d --hidden --max-depth 4 --glob .git "$PROGRAMMING" --exec dirname {} 2>/dev/null |
+    sed "s|^$PROGRAMMING/||" | sort -u |
+    fzf --height 40% --reverse --query "${1:-}" --select-1 --exit-0 \
+      --preview "eza -1 --icons --git --color=always $PROGRAMMING/{}")" || return
+  [[ -n "$dir" ]] && cd "$PROGRAMMING/$dir"
+}
+
+# gclone <url> [work|personal]: clone into the right folder so the right git
+# identity applies (includeIf in ~/.gitconfig). Personal = github.com/sdc224,
+# anything else on a work machine defaults to Work.
+gclone() {
+  local url="$1" where="${2:-}" name dest
+  [[ -z "$url" ]] && { echo "usage: gclone <git-url> [work|personal]" >&2; return 1; }
+  if [[ -z "$where" ]]; then
+    case "$url" in
+      *github.com[:/]sdc224/*) where=personal ;;
+      *) [[ -d "$WORK" ]] && where=work || where=personal ;;
+    esac
+  fi
+  [[ "$where" == work ]] && dest="$WORK" || dest="$PERSONAL"
+  name="${${url:t}%.git}"
+  git clone "$url" "$dest/$name" && cd "$dest/$name" &&
+    echo "gclone: $dest/$name (git identity: $(git config user.email))"
+}
+
 # =========================================================================
 # GIT SHORTCUTS
 # =========================================================================
@@ -76,6 +125,8 @@ alias cp='cp -iv'
 alias mv='mv -iv'
 alias rm='rm -iv'
 alias zf="zi"
+# Ghostty-safe: `y` opens yazi and cds to where you quit.
+alias y='ya'
 
 # =========================================================================
 # DOCKER & CONTAINERS

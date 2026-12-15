@@ -1,0 +1,6 @@
+{{ if .work_email -}}
+# Identity for ~/Programming/Work (included from ~/.gitconfig).
+[user]
+    name = {{ .name | quote }}
+    email = {{ .work_email | quote }}
+{{ end -}}

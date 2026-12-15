@@ -1,131 +1,39 @@
 #!/usr/bin/env bash
-# Bootstrap: first-contact setup for a brand-new machine.
-# Runs once (run_once). This is the only place OS primitives needed to
-# *converge* should be installed — smoke/CI must not pre-seed them.
-#
-# After this script: dispatcher (10) + mise (20) + the rest can run.
-# Prerequisite from the human: curl + network (see README / MANUAL.md).
+# Bootstrap: first-contact setup for a brand-new machine (run_once).
+# Reuses install.sh's functions so `chezmoi init --apply` without install.sh
+# gets the same host detection, root-cause diagnostics and Homebrew fallbacks.
+# install.sh hash: {{ include "install.sh" | sha256sum }}
 set -euo pipefail
+DOTFILES_LIB_ONLY=1
+# --- begin install.sh (library mode) ---
+{{ include "install.sh" }}
+# --- end install.sh ---
 
-OS="$(uname -s)"
+detect_host
+[ "${DOTFILES_INSTALLER:-0}" = 1 ] || print_host_report
+preflight
+bootstrap_primitives
 
-# Put mise + shims early; brew shellenv may prepend further below.
-export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
-
-# Ensure Python 3.11+ (tomllib) is the `python3` on PATH.
-# Apple /usr/bin/python3 is 3.9. `mise install` alone does NOT activate shims
-# until the tool is named in a config file (chezmoi applies mise config in a
-# later step) — so we prepend `mise where …/bin` after install.
-ensure_tomllib_python() {
-  if python3 -c 'import tomllib' 2>/dev/null; then
-    return 0
-  fi
-  if ! command -v mise &>/dev/null; then
-    echo "bootstrap: ERROR: mise required to install Python 3.11+ (tomllib)" >&2
-    return 1
-  fi
-  echo "bootstrap: installing python via mise (dispatcher needs 3.11+/tomllib)..."
-  mise install python@latest --yes
-  local py_root=""
-  py_root="$(mise where python@latest 2>/dev/null)" || py_root=""
-  if [ -n "$py_root" ] && [ -d "$py_root/bin" ]; then
-    export PATH="$py_root/bin:$PATH"
-  fi
-  hash -r || true
-  if ! python3 -c 'import tomllib' 2>/dev/null; then
-    echo "bootstrap: ERROR: python3 still lacks tomllib after mise install" >&2
-    echo "bootstrap: hint: mise where -> ${py_root:-unset}" >&2
-    return 1
-  fi
-}
-
-if [ "$OS" = "Darwin" ]; then
-  # Prefer an already-present brew (IT image / prior install) before the
-  # official installer — CyberArk EPM on work Macs often blocks sudo/admin.
-  if ! command -v brew &>/dev/null; then
-    if [ -x /opt/homebrew/bin/brew ]; then
-      eval "$(/opt/homebrew/bin/brew shellenv)"
-    elif [ -x /usr/local/bin/brew ]; then
-      eval "$(/usr/local/bin/brew shellenv)"
-    fi
-  fi
-  if ! command -v brew &>/dev/null; then
-    echo "bootstrap: installing Homebrew for $(uname -m)..."
-    if ! NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; then
-      echo "bootstrap: ERROR: Homebrew install failed." >&2
-      echo "bootstrap: Work Macs without admin need IT-provided brew, or an admin to finish the installer once." >&2
-      exit 1
-    fi
-  fi
-  if [ -x /opt/homebrew/bin/brew ]; then
-    eval "$(/opt/homebrew/bin/brew shellenv)"
-  elif [ -x /usr/local/bin/brew ]; then
-    eval "$(/usr/local/bin/brew shellenv)"
-  fi
-  if ! command -v brew &>/dev/null; then
-    echo "bootstrap: ERROR: brew not on PATH after install (try: eval \"\$(/opt/homebrew/bin/brew shellenv)\")" >&2
-    exit 1
-  fi
-  brew list git &>/dev/null || brew install git
-elif [ "$OS" = "Linux" ]; then
-  if command -v dnf &>/dev/null; then
-    echo "bootstrap: installing Fedora converge primitives..."
-    # git/curl/zsh/flatpak: base converge + Ghostty flatpak path
-    # python3: dispatcher TOML merge
-    # gcc/libatomic: mise cargo:* compile + Node libatomic.so.1
-    # tar/gzip/unzip/fontconfig/findutils/which/diffutils: fonts, scripts, ide-keys
-    # gh: early GitHub CLI until mise install provides the managed one
-    sudo dnf install -y --disablerepo=fedora-cisco-openh264 \
-      git curl zsh flatpak gh \
-      python3 \
-      gcc libatomic \
-      tar gzip unzip fontconfig findutils which diffutils
-  elif command -v apt &>/dev/null; then
-    echo "bootstrap: installing Debian/Ubuntu converge primitives..."
-    sudo apt-get update
-    sudo apt-get install -y \
-      git curl zsh flatpak \
-      python3 \
-      gcc libatomic1 \
-      tar gzip unzip fontconfig findutils debianutils diffutils
-  fi
-  # Nerd Fonts (Linux): JetBrains Mono + Meslo for Ghostty/VS Code parity.
-  # Best-effort only — not required to converge. GitHub release CDNs 504 in CI.
+# Nerd Fonts on Linux (macOS gets them as casks). Best-effort: not required to
+# converge, and GitHub's release CDN times out in CI now and then.
+if [ "$HOST_OS" = "Linux" ]; then
   FONT_DIR="$HOME/.local/share/fonts/NerdFonts"
-  if [ ! -d "$FONT_DIR" ] ||
-    ! find "$FONT_DIR" \( -name '*.ttf' -o -name '*.otf' \) 2>/dev/null | grep -q .; then
-    echo "bootstrap: installing Nerd Fonts..."
+  if [ -z "$(find "$FONT_DIR" \( -name '*.ttf' -o -name '*.otf' \) 2>/dev/null | head -1)" ]; then
+    step "Installing Nerd Fonts (JetBrains Mono, Meslo)"
     mkdir -p "$FONT_DIR"
     for nf in JetBrainsMono Meslo; do
-      if curl --retry 5 --retry-delay 2 --retry-all-errors -fL \
-        -o "/tmp/${nf}.tar.xz" \
-        "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/${nf}.tar.xz"; then
-        tar -xf "/tmp/${nf}.tar.xz" -C "$FONT_DIR" || \
-          echo "bootstrap: warning: extract $nf failed (non-fatal)" >&2
+      tmp="$(mktemp)"
+      if curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL -o "$tmp" \
+        "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/${nf}.tar.xz" &&
+        tar -xf "$tmp" -C "$FONT_DIR"; then
+        ok "$nf Nerd Font"
       else
-        echo "bootstrap: warning: download $nf failed (non-fatal)" >&2
+        warn "$nf Nerd Font download failed (non-fatal; re-run chezmoi apply later)"
       fi
+      rm -f "$tmp"
     done
-    fc-cache -fv "$FONT_DIR" || true
+    fc-cache -f "$FONT_DIR" >/dev/null 2>&1 || true
   fi
 fi
 
-# mise: owns all runtimes + Rust CLIs (see docs/DECISION.md).
-if ! command -v mise &>/dev/null && [ ! -x "$HOME/.local/bin/mise" ]; then
-  echo "bootstrap: installing mise..."
-  curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://mise.run | sh
-fi
-export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
-
-# Linux distro python3 is usually 3.11+; macOS still needs mise here.
-ensure_tomllib_python
-
-# zinit (zsh plugin manager, turbo mode).
-ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
-if [ ! -d "$ZINIT_HOME" ]; then
-  echo "bootstrap: installing zinit..."
-  mkdir -p "$(dirname "$ZINIT_HOME")"
-  git clone https://github.com/zdharma-continuum/zinit.git "$ZINIT_HOME"
-fi
-
-echo "bootstrap: done. Converge with: chezmoi apply"
+ok "bootstrap done"

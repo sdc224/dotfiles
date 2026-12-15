@@ -28,10 +28,12 @@ IS_DARWIN = platform.system() == "Darwin"
 IS_LINUX = platform.system() == "Linux"
 
 PROFILE_CONFIG = {
-    "work": '[data]\nname = "IT Work"\nemail = "work@example.com"\n'
-    "is_work = true\ninstall_intellij = true\n",
-    "personal": '[data]\nname = "IT Personal"\nemail = "personal@example.com"\n'
-    "is_work = false\ninstall_intellij = false\n",
+    "work": '[data]\nprofile = "work"\nname = "IT Work"\nemail = "work@example.com"\n'
+    'personal_email = "me@example.com"\nwork_email = "work@example.com"\n'
+    "is_work = true\n",
+    "personal": '[data]\nprofile = "personal"\nname = "IT Personal"\n'
+    'email = "personal@example.com"\npersonal_email = "personal@example.com"\n'
+    'work_email = ""\nis_work = false\n',
 }
 
 
@@ -129,19 +131,91 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
         self.assertIn("RANCHER DESKTOP", render("work", ".zshrc"))
         self.assertNotIn("RANCHER DESKTOP", render("personal", ".zshrc"))
 
+    def test_gitconfig_per_folder_identity(self) -> None:
+        work = render("work", ".gitconfig")
+        personal = render("personal", ".gitconfig")
+        for out in (work, personal):
+            self.assertIn('[includeIf "gitdir:~/Programming/Personal/"]', out)
+            self.assertIn("~/.config/git/personal.gitconfig", out)
+        # Work include only when a work email was given (work profile).
+        self.assertIn('[includeIf "gitdir:~/Programming/Work/"]', work)
+        self.assertNotIn('[includeIf "gitdir:~/Programming/Work/"]', personal)
+
+    def test_personal_gitconfig_uses_personal_email(self) -> None:
+        out = render("work", ".config/git/personal.gitconfig")
+        self.assertIn("me@example.com", out)
+        self.assertNotIn("work@example.com", out)
+
     def test_dispatcher_overlay_per_profile(self) -> None:
-        work = render_script("work", "run_onchange_after_10-install-packages.sh.tmpl")
-        personal = render_script(
-            "personal", "run_onchange_after_10-install-packages.sh.tmpl"
-        )
+        work = render_script("work", "run_after_10-install-packages.sh.tmpl")
+        personal = render_script("personal", "run_after_10-install-packages.sh.tmpl")
         self.assertIn('OVERLAY="$SRC_DIR/work.toml"', work)
         self.assertIn('OVERLAY="$SRC_DIR/personal.toml"', personal)
 
-    def test_ide_keys_intellij_gated(self) -> None:
-        work = render_script("work", "run_onchange_after_30-ide-keys.sh.tmpl")
-        personal = render_script("personal", "run_onchange_after_30-ide-keys.sh.tmpl")
-        self.assertIn("DarculaCopy.xml", work)
-        self.assertIn("skipping IntelliJ keymap", personal)
+    def test_ide_keys_deploys_to_all_editors_without_intellij(self) -> None:
+        for profile in ("work", "personal"):
+            out = render_script(profile, "run_onchange_after_30-ide-keys.sh.tmpl")
+            for app in ("Code", "Cursor", "Antigravity IDE", "Antigravity"):
+                self.assertIn(f'"{app}"', out, f"{profile}: {app}")
+            self.assertNotIn("Windsurf", out)
+            self.assertNotIn("IntelliJ", out)
+            self.assertNotIn("DarculaCopy", out)
+
+    def test_zed_keymap_per_os(self) -> None:
+        out = render("work", ".config/zed/keymap.json")
+        if IS_DARWIN:
+            self.assertIn("ctrl-", out)  # macOS Windows-style overrides
+        else:
+            self.assertIn("[]", out)
+
+    def test_init_template_renders_new_data_keys(self) -> None:
+        if CHEZMOI is None:
+            self.skipTest("chezmoi not available")
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-init-"))
+        base = [
+            CHEZMOI,
+            "--config",
+            str(tmp / "c.toml"),
+            "--source",
+            str(REPO),
+            "execute-template",
+            "--init",
+            "--no-tty",
+            "--promptString",
+            "Your name=Zed Tester",
+            "--promptString",
+            "Personal git email (~/Programming/Personal)=me@example.com",
+            "--file",
+            ".chezmoi.toml.tmpl",
+        ]
+        work = subprocess.run(
+            [*base[:8], "--promptChoice", "Machine profile=work",
+             "--promptString", "Work git email (~/Programming/Work)=w@example.com",
+             *base[8:]],
+            capture_output=True, text=True, timeout=60, cwd=str(REPO),
+        )
+        self.assertEqual(work.returncode, 0, work.stderr)
+        for line in (
+            'profile = "work"',
+            "is_work = true",
+            'name = "Zed Tester"',
+            'email = "w@example.com"',
+            'personal_email = "me@example.com"',
+            'work_email = "w@example.com"',
+        ):
+            self.assertIn(line, work.stdout)
+        personal = subprocess.run(
+            [*base[:8], "--promptChoice", "Machine profile=personal", *base[8:]],
+            capture_output=True, text=True, timeout=60, cwd=str(REPO),
+        )
+        self.assertEqual(personal.returncode, 0, personal.stderr)
+        for line in (
+            'profile = "personal"',
+            "is_work = false",
+            'email = "me@example.com"',
+            'work_email = ""',
+        ):
+            self.assertIn(line, personal.stdout)
 
     def test_skills_script_targets_ide_for_host_os(self) -> None:
         expected = (
@@ -193,14 +267,35 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
 class DispatcherExecutionTest(unittest.TestCase):
     """Execute the RENDERED dispatcher with logging stub package managers."""
 
-    def _run_dispatcher(self, profile: str) -> str:
+    def _run_dispatcher(
+        self,
+        profile: str,
+        *,
+        brew_stub: str | None = None,
+        brew_in_home: bool = False,
+        home_setup=None,
+    ) -> tuple[str, pathlib.Path, subprocess.CompletedProcess]:
+        """Run the dispatcher in a fake HOME. Returns (calls log, home, proc).
+
+        The dispatcher uses a `brew` already on PATH (here: the stub), so the
+        mode is `system`. With brew_in_home the stub lives at
+        $HOME/.homebrew/bin/brew (first on PATH), which selects `user` mode.
+        """
         if CHEZMOI is None:
             self.skipTest("chezmoi not available")
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-disp-"))
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
+        home = tmp / "home"
+        home.mkdir()
         log = tmp / "calls.log"
-        write_stub(bin_dir, "brew", f'echo "brew $*" >> "{log}"\nexit 0')
+        brew_body = brew_stub or f'echo "brew $*" >> "{log}"\nexit 0'
+        if brew_in_home:
+            brew_dir = home / ".homebrew/bin"
+            brew_dir.mkdir(parents=True)
+            write_stub(brew_dir, "brew", brew_body)
+        else:
+            write_stub(bin_dir, "brew", brew_body)
         write_stub(
             bin_dir,
             "dnf",
@@ -214,74 +309,145 @@ class DispatcherExecutionTest(unittest.TestCase):
         write_stub(bin_dir, "systemctl", f'echo "systemctl $*" >> "{log}"\nexit 0')
         write_stub(bin_dir, "rpm", f'echo "rpm $*" >> "{log}"\nexit 0')
         write_stub(bin_dir, "sudo", 'exec "$@"')
-        rendered = render_script(
-            profile, "run_onchange_after_10-install-packages.sh.tmpl"
-        )
+        if home_setup:
+            home_setup(home)
+        rendered = render_script(profile, "run_after_10-install-packages.sh.tmpl")
         script = tmp / "dispatcher.sh"
         script.write_text(rendered)
         env = _base_env(bin_dir)
         env["CHEZMOI_SOURCE_DIR"] = str(REPO)
+        env["HOME"] = str(home)
+        if brew_in_home:
+            # A brew on PATH under ~/.homebrew selects the `user` mode, whatever
+            # native Homebrew the host has.
+            env["PATH"] = f"{home}/.homebrew/bin{os.pathsep}{env['PATH']}"
+        env.pop("XDG_STATE_HOME", None)
         proc = subprocess.run(
             ["bash", str(script)], capture_output=True, text=True, timeout=120, env=env
         )
+        # Package failures never fail the apply.
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        return log.read_text() if log.exists() else ""
+        calls = log.read_text() if log.exists() else ""
+        return calls, home, proc
+
+    @staticmethod
+    def _report(home: pathlib.Path) -> list[list[str]]:
+        path = home / ".local/state/dotfiles/report.tsv"
+        return [line.split("\t") for line in path.read_text().splitlines()]
 
     def test_work_dispatches_work_packages(self) -> None:
         if not IS_DARWIN:
             self.skipTest("brew/cask dispatch branch needs macOS")
-        calls = self._run_dispatcher("work")
-        self.assertIn("awscli", calls)
-        self.assertIn("jetbrains-toolbox", calls)
-        self.assertNotIn("intellij-idea", calls)
-        self.assertNotIn("windsurf", calls)
-        self.assertNotIn("devin-desktop", calls)
+        calls, home, proc = self._run_dispatcher("work")
+        self.assertIn("brew install --quiet mysql", calls)
+        self.assertIn("brew install --quiet git", calls)
+        # awscli/tealdeer/protobuf/docker moved to mise; removed apps are gone.
+        for name in ("awscli", "tealdeer", "protobuf", "jetbrains-toolbox",
+                     "intellij-idea", "postman", "windsurf", "devin-desktop"):
+            self.assertNotIn(name, calls)
+        self.assertIn("brew=system", proc.stdout)
+        rows = self._report(home)
+        self.assertIn(["ok", "brew", "mysql", "installed"], rows)
 
     def test_personal_dispatch_does_not_install_work_packages(self) -> None:
         if not IS_DARWIN:
             self.skipTest("brew/cask dispatch branch needs macOS")
-        calls = self._run_dispatcher("personal")
+        calls, _, _ = self._run_dispatcher("personal")
+        self.assertNotIn("mysql", calls)
         self.assertNotIn("awscli", calls)
-        self.assertNotIn("intellij-idea", calls)
         self.assertNotIn("jetbrains-toolbox", calls)
+        self.assertNotIn("postman", calls)
 
     def test_existing_unmanaged_cask_app_skips_download(self) -> None:
         if not IS_DARWIN:
             self.skipTest("cask dispatch branch needs macOS")
-        tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-disp-cask-"))
+
+        def seed(home: pathlib.Path) -> None:
+            # An app Homebrew did not install (MDM/DMG): must not be re-downloaded.
+            (home / "Applications/Grok Build.app").mkdir(parents=True)
+
+        brew = (
+            "echo \"brew $*\" >> \"$HOME/../calls.log\"\n"
+            'if [ "$1 $2" = "list --cask" ]; then exit 1; fi\nexit 0'
+        )
+        calls, home, _ = self._run_dispatcher(
+            "personal", brew_stub=brew, home_setup=seed
+        )
+        self.assertNotIn("install --cask --quiet grok-build-app", calls)
+        self.assertIn(
+            ["ok", "cask", "grok-build-app", "already installed outside Homebrew"],
+            self._report(home),
+        )
+
+    def test_user_mode_installs_casks_to_user_applications_and_skips_formulae(
+        self,
+    ) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        # Stub at ~/.homebrew/bin/brew => BREW_MODE=user.
+        calls, home, proc = self._run_dispatcher("work", brew_in_home=True)
+        self.assertIn("brew=user", proc.stdout)
+        self.assertNotIn("brew install --quiet", calls)  # formulae skipped
+        rows = self._report(home)
+        skipped = {r[2] for r in rows if r[0] == "skipped" and r[1] == "brew"}
+        self.assertEqual(skipped, {"git", "duti", "mysql"})
+        for line in calls.splitlines():
+            if "install --cask" in line:
+                self.assertIn(f"--appdir={home}/Applications", line)
+
+    def test_package_failure_is_recorded_and_exit_zero(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        brew = (
+            'if [ "$1" = install ]; then echo "Error: boom for $*" >&2; exit 1; fi\n'
+            "exit 0"
+        )
+        _, home, proc = self._run_dispatcher("work", brew_stub=brew)
+        failed = [r for r in self._report(home) if r[0] == "failed"]
+        self.assertTrue(failed, "failures must be recorded in report.tsv")
+        self.assertIn("boom", failed[0][3])
+        self.assertIn("failed", proc.stderr)
+
+    def test_no_brew_records_manual_rows(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        if CHEZMOI is None:
+            self.skipTest("chezmoi not available")
+        if pathlib.Path("/opt/homebrew/bin/brew").exists() or pathlib.Path(
+            "/usr/local/bin/brew"
+        ).exists():
+            self.skipTest("a native Homebrew exists on this host")
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-disp-nobrew-"))
+        home = tmp / "home"
+        home.mkdir()
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        log = tmp / "calls.log"
-        home = tmp / "home"
-        (home / "Applications/Cursor.app").mkdir(parents=True)
-        write_stub(
-            bin_dir,
-            "brew",
-            f'echo "brew $*" >> "{log}"\n'
-            'if [ "$1 $2" = "list --cask" ]; then exit 1; fi\nexit 0',
-        )
-        rendered = render_script(
-            "personal", "run_onchange_after_10-install-packages.sh.tmpl"
-        )
         script = tmp / "dispatcher.sh"
-        script.write_text(rendered)
+        script.write_text(render_script("work", "run_after_10-install-packages.sh.tmpl"))
         env = _base_env(bin_dir)
         env.update(CHEZMOI_SOURCE_DIR=str(REPO), HOME=str(home))
         proc = subprocess.run(
             ["bash", str(script)], capture_output=True, text=True, timeout=120, env=env
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertNotIn("install --cask cursor", log.read_text())
+        self.assertIn("brew=none", proc.stdout)
+        rows = [
+            line.split("\t")
+            for line in (home / ".local/state/dotfiles/report.tsv")
+            .read_text()
+            .splitlines()
+        ]
+        self.assertTrue(any(r[0] == "manual" and r[2] == "mysql" for r in rows))
 
     def test_fedora_dispatches_dnf_packages(self) -> None:
         if not IS_LINUX:
             self.skipTest("dnf/flatpak dispatch branch needs Linux")
-        calls = self._run_dispatcher("personal")
+        calls, _, _ = self._run_dispatcher("personal")
         self.assertIn("neovim", calls)
-        self.assertIn("dnf config-manager addrepo --from-repofile", calls)
+        self.assertIn("dnf config-manager addrepo --overwrite --from-repofile", calls)
         self.assertIn("docker-ce", calls)
-        self.assertIn("rpm --import", calls)
         self.assertIn("systemctl enable --now docker.service", calls)
+        self.assertNotIn("flatpak install", calls)  # personal has no flatpaks
 
 
 class SkillsExecutionTest(unittest.TestCase):
@@ -465,38 +631,55 @@ class RulesExecutionTest(unittest.TestCase):
 
 
 class SyncCheckTest(unittest.TestCase):
-    """Run the real dotfiles-sync --check with stubbed host commands."""
+    """Run the real dotfiles-sync --check (drift engine) with stubbed hosts."""
+
+    SHARED_CASKS = (
+        "ghostty visual-studio-code zed grok-build-app grok-build antigravity "
+        "antigravity-ide antigravity-cli font-jetbrains-mono-nerd-font "
+        "font-meslo-lg-nerd-font"
+    )
 
     def _run_sync(
-        self, *, extra_brew: str = "", extra_flatpak: str = ""
+        self, *, extra_brew: str = "", extra_flatpak: str = "", report: str = ""
     ) -> subprocess.CompletedProcess:
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-sync-"))
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
+        home = tmp / "home"
+        home.mkdir()
+        if report:
+            state = home / ".local/state/dotfiles"
+            state.mkdir(parents=True)
+            (state / "report.tsv").write_text(report)
         write_stub(
-            bin_dir, "chezmoi", 'if [ "$1" = "status" ]; then exit 0; fi\nexit 0'
+            bin_dir,
+            "chezmoi",
+            'if [ "$1" = "source-path" ]; then echo "$CHEZMOI_SOURCE_DIR"; exit 0; fi\n'
+            'if [ "$1" = "data" ]; then echo \'{"profile": "work"}\'; exit 0; fi\n'
+            "exit 0",
         )
-        brews = (
-            "git\nduti\ntealdeer\ndocker\ndocker-completion\nprotobuf\nawscli\nmysql"
-            + extra_brew
-        )
+        casks = self.SHARED_CASKS.replace(" ", "\\n")
+        brews = "git\\nduti\\nmysql" + extra_brew.replace("\n", "\\n")
         write_stub(
             bin_dir,
             "brew",
-            f'if [ "$1 $2" = "list --formula" ]; then printf "{brews}\\n"; exit 0; fi\n'
-            'if [ "$1 $2" = "list --cask" ]; then printf "ghostty\\nvisual-studio-code\\ncursor\\n'
-            "font-jetbrains-mono-nerd-font\\nfont-meslo-lg-nerd-font\\n"
-            'jetbrains-toolbox\\npostman\\n"; exit 0; fi\nexit 0',
+            f'if [ "$1" = "leaves" ]; then printf "{brews}\\n"; exit 0; fi\n'
+            f'if [ "$1 $2" = "list --cask" ]; then printf "{casks}\\n"; exit 0; fi\n'
+            "exit 0",
         )
         write_stub(
             bin_dir,
             "flatpak",
             'if [ "$1" = "list" ]; then printf "Application\\n'
-            f'{extra_flatpak}"; exit 0; fi\nexit 0',
+            f'{extra_flatpak.lstrip()}"; exit 0; fi\nexit 0',
         )
-        write_stub(bin_dir, "mise", 'if [ "$1" = "outdated" ]; then exit 0; fi\nexit 0')
+        write_stub(bin_dir, "rpm", "exit 0")
+        write_stub(bin_dir, "mise", 'if [ "$1" = "ls" ]; then echo "{}"; exit 0; fi\nexit 0')
         env = _base_env(bin_dir)
         env["CHEZMOI_SOURCE_DIR"] = str(REPO)
+        env["HOME"] = str(home)
+        env["DOTFILES_PROFILE"] = "work"
+        env.pop("XDG_STATE_HOME", None)
         return subprocess.run(
             ["bash", str(REPO / "dot_local/bin/executable_dotfiles-sync"), "--check"],
             capture_output=True,
@@ -506,6 +689,8 @@ class SyncCheckTest(unittest.TestCase):
         )
 
     def test_clean_machine_reports_no_drift(self) -> None:
+        if not (IS_DARWIN or IS_LINUX):
+            self.skipTest("unsupported OS for drift test")
         proc = self._run_sync()
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("no drift detected", proc.stdout)
@@ -513,22 +698,36 @@ class SyncCheckTest(unittest.TestCase):
     def test_extra_package_reports_drift(self) -> None:
         if IS_DARWIN:
             proc = self._run_sync(extra_brew="\nhand-brewed-pkg")
-            self.assertEqual(proc.returncode, 1)
-            self.assertIn("EXTRA-BREW", proc.stdout)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("EXTRA-BREW:", proc.stdout)
             self.assertIn("hand-brewed-pkg", proc.stdout)
         elif IS_LINUX:
             proc = self._run_sync(extra_flatpak="\ncom.example.HandInstalled")
-            self.assertEqual(proc.returncode, 1)
-            self.assertIn("EXTRA-FLATPAK", proc.stdout)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("EXTRA-FLATPAK:", proc.stdout)
+            self.assertIn("com.example.HandInstalled", proc.stdout)
         else:
             self.skipTest("unsupported OS for drift test")
+
+    def test_recorded_apply_failure_is_drift(self) -> None:
+        if not (IS_DARWIN or IS_LINUX):
+            self.skipTest("unsupported OS for drift test")
+        proc = self._run_sync(
+            report="failed\tmise\tgo@1.99\tmise ERROR failed to install go@1.99\n"
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("go@1.99", proc.stdout)
 
 
 class AutoUpdateTest(unittest.TestCase):
     """Run the real auto-update with stubs: staleness guard + status file."""
 
     def _run_auto_update(
-        self, args: list[str], status_body: str | None
+        self,
+        args: list[str],
+        status_body: str | None,
+        *,
+        stub_bodies: dict[str, str] | None = None,
     ) -> tuple[subprocess.CompletedProcess, pathlib.Path]:
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-auto-"))
         fake_home = tmp / "home"
@@ -538,6 +737,8 @@ class AutoUpdateTest(unittest.TestCase):
         for name in ("brew", "mise", "flatpak", "dnf", "osascript", "notify-send"):
             write_stub(bin_dir, name, "exit 0")
         write_stub(bin_dir, "dotfiles-sync", "echo sync-check-ok\nexit 0")
+        for name, body in (stub_bodies or {}).items():
+            write_stub(bin_dir, name, body)
         if status_body is not None:
             (fake_home / ".local/share/dotfiles-update.status").write_text(status_body)
         env = _base_env(bin_dir)
@@ -576,6 +777,98 @@ class AutoUpdateTest(unittest.TestCase):
         self.assertIn("drift=clean", status)
         self.assertTrue((home / ".local/share/dotfiles-update.log").exists())
 
+    def test_brew_update_failure_skips_upgrade_and_continues_mise(self) -> None:
+        proc, home = self._run_auto_update(
+            ["--force"],
+            None,
+            stub_bodies={
+                "uname": "echo Darwin",
+                "brew": 'echo "brew $*" >> "$HOME/calls"\n'
+                'if [ "$1" = update ]; then exit 7; fi\nexit 0',
+                "mise": 'echo "mise $*" >> "$HOME/calls"\nexit 0',
+            },
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(
+            "result=failed", (home / ".local/share/dotfiles-update.status").read_text()
+        )
+        calls = (home / "calls").read_text()
+        self.assertIn("brew update", calls)
+        self.assertNotIn("brew upgrade", calls)
+        self.assertIn("mise upgrade --yes", calls)
+
+    def test_brew_upgrade_failure_reports_failure(self) -> None:
+        proc, home = self._run_auto_update(
+            ["--force"],
+            None,
+            stub_bodies={
+                "uname": "echo Darwin",
+                "brew": 'if [ "$1" = upgrade ]; then exit 8; fi\nexit 0',
+            },
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(
+            "result=failed", (home / ".local/share/dotfiles-update.status").read_text()
+        )
+
+    def test_fresh_failed_status_retries_without_force(self) -> None:
+        from datetime import datetime
+
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        proc, home = self._run_auto_update(
+            [],
+            f"last_run={now}\nresult=failed\ndrift=clean\n",
+            stub_bodies={"mise": 'echo retry > "$HOME/retried"\nexit 0'},
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertTrue((home / "retried").exists())
+        self.assertIn(
+            "result=ok", (home / ".local/share/dotfiles-update.status").read_text()
+        )
+
+    def test_mise_upgrade_failure_reports_failure(self) -> None:
+        proc, home = self._run_auto_update(
+            ["--force"],
+            None,
+            stub_bodies={"mise": 'if [ "$1" = upgrade ]; then exit 9; fi\nexit 0'},
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(
+            "result=failed", (home / ".local/share/dotfiles-update.status").read_text()
+        )
+
+    def test_dnf_available_updates_are_healthy(self) -> None:
+        proc, home = self._run_auto_update(
+            ["--force"],
+            None,
+            stub_bodies={"uname": "echo Linux", "dnf": "exit 100"},
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn(
+            "result=ok", (home / ".local/share/dotfiles-update.status").read_text()
+        )
+
+    def test_failure_notice_retains_failure_with_drift(self) -> None:
+        proc, home = self._run_auto_update(
+            ["--force"],
+            None,
+            stub_bodies={
+                "uname": "echo Darwin",
+                "brew": 'if [ "$1" = upgrade ]; then exit 8; fi\nexit 0',
+                "dotfiles-sync": "exit 1",
+                "osascript": 'printf "%s\\n" "$*" > "$HOME/notice"',
+                "gh": "exit 1",
+                "git": "exit 0",
+            },
+        )
+        self.assertEqual(proc.returncode, 1)
+        status = (home / ".local/share/dotfiles-update.status").read_text()
+        self.assertIn("result=failed", status)
+        self.assertIn("drift=drift-detected", status)
+        notice = (home / "notice").read_text().lower()
+        self.assertIn("fail", notice)
+        self.assertIn("drift", notice)
+
 
 class DoctorTest(unittest.TestCase):
     """Run the real dotfiles-doctor with stubs + a fake HOME."""
@@ -603,8 +896,9 @@ class DoctorTest(unittest.TestCase):
         (fake_home / ".config/ghostty/config").write_text("# fake ghostty\n")
         (fake_home / ".config/mise/config.toml").write_text("[tools]\n")
         (fake_home / ".config/chezmoi/chezmoi.toml").write_text(
-            '[data]\nname = "IT"\nemail = "it@example.com"\n'
-            "is_work = true\ninstall_intellij = true\n"
+            '[data]\nprofile = "work"\nname = "IT"\nemail = "it@example.com"\n'
+            'personal_email = "me@example.com"\nwork_email = "it@example.com"\n'
+            "is_work = true\n"
         )
         (
             fake_home / "Library/Application Support/Code/User/keybindings.json"
@@ -670,7 +964,7 @@ class DoctorTest(unittest.TestCase):
         proc, _ = self._run_doctor()
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertIn("[ok]", proc.stdout)
-        self.assertIn("is_work/install_intellij = true/true", proc.stdout)
+        self.assertIn("is_work/personal_email = true/me@example.com", proc.stdout)
 
     def test_missing_package_manager_fails(self) -> None:
         if not IS_DARWIN:

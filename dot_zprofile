@@ -1,26 +1,23 @@
-# Dotfiles helper scripts and mise install here. Put them ahead of system
-# locations for every subsequent login shell; the initial verification in the
-# README still uses absolute paths because this file is not sourced yet.
-export PATH="$HOME/.local/bin:$PATH"
+# Login-shell environment. IDE/agent shells are often login-but-not-interactive
+# and never read ~/.zshrc, so PATH essentials live here.
 
-# Homebrew (macOS). Official install leaves /opt/homebrew off PATH until the
-# shell sources this. Apply hooks must eval shellenv themselves (see dispatcher)
-# because they never source ~/.zprofile.
-if [[ -x /opt/homebrew/bin/brew ]]; then
-  eval "$(/opt/homebrew/bin/brew shellenv)"
-elif [[ -x /usr/local/bin/brew ]]; then
-  eval "$(/usr/local/bin/brew shellenv)"
+# Homebrew: only the native prefix for this CPU. On Apple Silicon a leftover
+# Intel /usr/local brew (Rosetta era) must never shadow /opt/homebrew.
+if [[ "$(uname -s)" == Darwin ]]; then
+  if [[ "$(sysctl -in hw.optional.arm64 2>/dev/null)" == 1 ]]; then
+    _brew_candidates=(/opt/homebrew/bin/brew "$HOME/.homebrew/bin/brew")
+  else
+    _brew_candidates=(/usr/local/bin/brew "$HOME/.homebrew/bin/brew")
+  fi
+  for _b in $_brew_candidates; do
+    if [[ -x $_b ]]; then eval "$($_b shellenv)"; break; fi
+  done
+  unset _b _brew_candidates
+  # Per-user Homebrew installs casks into ~/Applications.
+  [[ -d $HOME/.homebrew ]] && export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
 fi
 
-if [[ -d "/Applications/JetBrains Toolbox.app" ]] || [[ -d "$HOME/.local/share/JetBrains/Toolbox" ]]; then
-  export PATH="$PATH:/usr/local/bin"
-fi
-
-
-# Added by Toolbox App
-export PATH="$PATH:/Users/schatterjee10/Library/Application Support/JetBrains/Toolbox/scripts"
-
-
-# mise shims ahead of system/Homebrew paths for login shells that never source
-# ~/.zshrc (IDE/agent/tool shells). /etc/zprofile path_helper runs before this.
-export PATH="$HOME/.local/share/mise/shims:$PATH"
+# Our tools first: ~/.local/bin (dotfiles helpers, mise, agy, zed), Grok CLI,
+# then mise shims ahead of system/Homebrew for non-interactive login shells.
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.grok/bin:$PATH"
+typeset -U path PATH

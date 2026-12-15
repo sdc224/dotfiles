@@ -1,23 +1,16 @@
-# Work profile: merged on top of shared.toml when `is_work` is true.
-# Current work machine is the M4 Max Mac. IntelliJ is installed via
-# JetBrains Toolbox (not the intellij-idea cask). Personal Fedora must not
-# install these unless the profile is flipped.
+# Work profile: merged on top of shared.toml when the profile is `work`.
+# Work CLIs (kubectl, awscli, k9s, ...) are in mise, gated on is_work.
+# Slack, Zoom, Rancher Desktop and browsers are MDM-provided (docs/MDM.md).
+# Not approved, never install: JetBrains Toolbox, Postman.
 
 [brew]
 formulae = [
-  "awscli",            # no good mise backend; work AWS usage
-  # mysql: confirmed WORK ONLY (personal has no database server).
-  # If you later need only a client: replace "mysql" with "mysql-client".
+  # mysql server: work only. For just a client use "mysql-client".
   "mysql",
 ]
 
 [cask]
-casks = [
-  "jetbrains-toolbox", # install IntelliJ (and other JetBrains IDEs) from Toolbox
-  "postman",
-  # slack, zoom, rancher-desktop are MDM-provided via Intelligent Hub
-  # (see docs/MDM.md). Never declare them here.
-]
+casks = []
 
 [dnf]
 packages = []
@@ -25,9 +18,8 @@ packages = []
 [flatpak]
 packages = []
 
+[linux_apps]
+apps = []
+
 [winget]
-packages = [
-  "JetBrains.Toolbox",
-  "Postman.Postman",
-  # Slack/Zoom on Windows also come from Intelligent Hub, not winget.
-]
+packages = []
