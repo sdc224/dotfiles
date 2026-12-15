@@ -113,6 +113,47 @@ class DockerDesktopDenyTest(unittest.TestCase):
         self.assertIn("brew uninstall --cask docker", blocked)
 
 
+class RetiredToolsTest(unittest.TestCase):
+    def _report(self) -> str:
+        d = {
+            "os": "darwin",
+            "repo": "/r",
+            "profile": "work",
+            "files_edited": [],
+            "files_pending": [],
+            "missing": [],
+            "extra": [("mise", "zellij"), ("mise", "htop")],
+            "failed": [],
+            "notes": [],
+            "probe_errors": [],
+        }
+        lines: list[str] = []
+        with mock.patch("builtins.print", side_effect=lines.append):
+            drift.print_report(d)
+        return "\n".join(lines)
+
+    def test_zellij_reported_for_removal_with_reason(self) -> None:
+        text = self._report()
+        self.assertIn("removed from the repo on purpose (1)", text)
+        self.assertIn("mise uninstall --all zellij", text)
+        self.assertIn("confuses IDE and agent terminals", text)
+
+    def test_adopt_never_suggests_retired_tools(self) -> None:
+        repo = pathlib.Path(tempfile.mkdtemp())
+        d = {
+            "repo": str(repo),
+            "profile": "work",
+            "files_edited": [],
+            "extra": [("mise", "zellij"), ("mise", "htop")],
+        }
+        lines: list[str] = []
+        with mock.patch("builtins.print", side_effect=lines.append):
+            drift.adopt(d)
+        text = "\n".join(lines)
+        self.assertIn('"htop" = "latest"', text)
+        self.assertNotIn("zellij", text)
+
+
 class ChezmoiStatusTest(unittest.TestCase):
     def test_scripts_excluded_and_columns_split(self) -> None:
         out = "MM .zshrc\n M .config/ghostty/config\n"

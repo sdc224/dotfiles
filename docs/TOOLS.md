@@ -73,7 +73,6 @@ Runtimes: **node** (LTS), **python**, **go**, **rust**, **java** (OpenJDK builds
 | **television** (`tv`) | ad-hoc fzf pipelines | `tv` (files), `tv text`, `tv git-repos`, `tv env` | ready-made channels with previews, fast on huge trees |
 | **starship** | a hand-written `$PS1` | automatic | shows git state, runtime versions and the last command's time only when relevant; one config for every shell |
 | **carapace** | missing completions | press Tab after any CLI | completions for 1000+ CLIs (kubectl, gh, docker, aws, …) |
-| **zellij** | tmux, screen | `zellij`, `zellij attach` | multiplexer with on-screen key hints. Mostly for SSH, because Ghostty already does local tabs and splits |
 
 Up and Down move the cursor between lines while you edit a multi-line command, and on the first or last line they search history for commands that start with what you have typed. `Shift+Enter` adds a line without running.
 

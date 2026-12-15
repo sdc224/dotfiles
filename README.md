@@ -284,7 +284,7 @@ Declared in `dot_config/mise/config.toml.tmpl`. If mise can install it, it **mus
 | Files & search | ripgrep, fd, bat, eza, yazi, dust, duf, glow, hexyl, ouch, sd |
 | Git | gh, lazygit, delta, difftastic |
 | Dev workflow | jq, yq, xh, hyperfine, just, watchexec, scc, ast-grep, shellcheck, shfmt, tealdeer, gum |
-| System | bottom, procs, fastfetch, gping, doggo, zellij, lazydocker, docker-cli (macOS), protoc |
+| System | bottom, procs, fastfetch, gping, doggo, lazydocker, docker-cli (macOS), protoc |
 | Containers (Apple Silicon Macs) | podman, gvproxy + vfkit (VM helpers), docker-compose, docker-credential-osxkeychain; GUI: Podman Desktop (cask) |
 | Work only | kubectl, k9s, kubectx, stern, helm, awscli |
 

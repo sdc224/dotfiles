@@ -127,6 +127,17 @@ class MiseTemplateTest(unittest.TestCase):
         # Release assets are versioned; docker looks up the bare name.
         self.assertIn('bin = "docker-credential-osxkeychain"', TEXT)
 
+    def test_no_terminal_multiplexer(self) -> None:
+        # Removed on purpose (9b716bc): zellij/tmux auto-attach confuses IDE
+        # and agent terminals (VS Code, Grok Build, Claude). Ghostty does tabs
+        # and splits locally.
+        for is_work in (True, False):
+            tools = repo.mise_tool_names(
+                repo.render_mise_template(TEXT, is_work=is_work)
+            )
+            self.assertNotIn("zellij", tools)
+            self.assertNotIn("tmux", tools)
+
     def test_no_cargo_backends(self) -> None:
         # procs/scc come as prebuilt github binaries, never compiled from source.
         tools = repo.mise_tool_names(repo.render_mise_template(TEXT, is_work=True))
