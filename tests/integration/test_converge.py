@@ -202,10 +202,18 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
             ".chezmoi.toml.tmpl",
         ]
         work = subprocess.run(
-            [*base[:8], "--promptChoice", "Machine profile=work",
-             "--promptString", "Work git email (~/Programming/Work)=w@example.com",
-             *base[8:]],
-            capture_output=True, text=True, timeout=60, cwd=str(REPO),
+            [
+                *base[:8],
+                "--promptChoice",
+                "Machine profile=work",
+                "--promptString",
+                "Work git email (~/Programming/Work)=w@example.com",
+                *base[8:],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=str(REPO),
         )
         self.assertEqual(work.returncode, 0, work.stderr)
         for line in (
@@ -219,7 +227,10 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
             self.assertIn(line, work.stdout)
         personal = subprocess.run(
             [*base[:8], "--promptChoice", "Machine profile=personal", *base[8:]],
-            capture_output=True, text=True, timeout=60, cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=str(REPO),
         )
         self.assertEqual(personal.returncode, 0, personal.stderr)
         for line in (
@@ -287,6 +298,7 @@ class DispatcherExecutionTest(unittest.TestCase):
         brew_stub: str | None = None,
         brew_in_home: bool = False,
         home_setup=None,
+        rpm_stub: str | None = None,
     ) -> tuple[str, pathlib.Path, subprocess.CompletedProcess]:
         """Run the dispatcher in a fake HOME. Returns (calls log, home, proc).
 
@@ -320,7 +332,7 @@ class DispatcherExecutionTest(unittest.TestCase):
         )
         write_stub(bin_dir, "flatpak", f'echo "flatpak $*" >> "{log}"\nexit 0')
         write_stub(bin_dir, "systemctl", f'echo "systemctl $*" >> "{log}"\nexit 0')
-        write_stub(bin_dir, "rpm", f'echo "rpm $*" >> "{log}"\nexit 0')
+        write_stub(bin_dir, "rpm", rpm_stub or f'echo "rpm $*" >> "{log}"\nexit 0')
         write_stub(bin_dir, "sudo", 'exec "$@"')
         if home_setup:
             home_setup(home)
@@ -355,8 +367,16 @@ class DispatcherExecutionTest(unittest.TestCase):
         self.assertIn("brew install --quiet mysql", calls)
         self.assertIn("brew install --quiet git", calls)
         # awscli/tealdeer/protobuf/docker moved to mise; removed apps are gone.
-        for name in ("awscli", "tealdeer", "protobuf", "jetbrains-toolbox",
-                     "intellij-idea", "postman", "windsurf", "devin-desktop"):
+        for name in (
+            "awscli",
+            "tealdeer",
+            "protobuf",
+            "jetbrains-toolbox",
+            "intellij-idea",
+            "postman",
+            "windsurf",
+            "devin-desktop",
+        ):
             self.assertNotIn(name, calls)
         self.assertIn("brew=system", proc.stdout)
         rows = self._report(home)
@@ -380,7 +400,7 @@ class DispatcherExecutionTest(unittest.TestCase):
             (home / "Applications/Grok Build.app").mkdir(parents=True)
 
         brew = (
-            "echo \"brew $*\" >> \"$HOME/../calls.log\"\n"
+            'echo "brew $*" >> "$HOME/../calls.log"\n'
             'if [ "$1 $2" = "list --cask" ]; then exit 1; fi\nexit 0'
         )
         calls, home, _ = self._run_dispatcher(
@@ -426,9 +446,10 @@ class DispatcherExecutionTest(unittest.TestCase):
             self.skipTest("brew/cask dispatch branch needs macOS")
         if CHEZMOI is None:
             self.skipTest("chezmoi not available")
-        if pathlib.Path("/opt/homebrew/bin/brew").exists() or pathlib.Path(
-            "/usr/local/bin/brew"
-        ).exists():
+        if (
+            pathlib.Path("/opt/homebrew/bin/brew").exists()
+            or pathlib.Path("/usr/local/bin/brew").exists()
+        ):
             self.skipTest("a native Homebrew exists on this host")
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-disp-nobrew-"))
         home = tmp / "home"
@@ -436,7 +457,9 @@ class DispatcherExecutionTest(unittest.TestCase):
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
         script = tmp / "dispatcher.sh"
-        script.write_text(render_script("work", "run_after_10-install-packages.sh.tmpl"))
+        script.write_text(
+            render_script("work", "run_after_10-install-packages.sh.tmpl")
+        )
         env = _base_env(bin_dir)
         env.update(CHEZMOI_SOURCE_DIR=str(REPO), HOME=str(home))
         proc = subprocess.run(
@@ -452,15 +475,29 @@ class DispatcherExecutionTest(unittest.TestCase):
         ]
         self.assertTrue(any(r[0] == "manual" and r[2] == "mysql" for r in rows))
 
+    # rpm stub: Docker packages missing, everything else installed.
+    RPM_DOCKER_MISSING = 'case "$2" in docker-*|containerd.io) exit 1 ;; esac\nexit 0'
+
     def test_fedora_dispatches_dnf_packages(self) -> None:
         if not IS_LINUX:
             self.skipTest("dnf/flatpak dispatch branch needs Linux")
-        calls, _, _ = self._run_dispatcher("personal")
-        self.assertIn("neovim", calls)
+        calls, _, _ = self._run_dispatcher("personal", rpm_stub=self.RPM_DOCKER_MISSING)
+        # Present packages are not reinstalled; missing Docker ones are,
+        # from Docker's repo, which is added first.
+        self.assertNotIn("install -y --disablerepo=fedora-cisco-openh264 neovim", calls)
         self.assertIn("dnf config-manager addrepo --overwrite --from-repofile", calls)
-        self.assertIn("docker-ce", calls)
-        self.assertIn("systemctl enable --now docker.service", calls)
+        self.assertIn("dnf install -y docker-ce", calls)
+        if pathlib.Path("/run/systemd/system").is_dir():
+            self.assertIn("systemctl enable --now docker.service", calls)
         self.assertNotIn("flatpak install", calls)  # personal has no flatpaks
+
+    def test_fedora_docker_present_skips_repo(self) -> None:
+        if not IS_LINUX:
+            self.skipTest("dnf/flatpak dispatch branch needs Linux")
+        calls, _, _ = self._run_dispatcher("personal")  # rpm: all present
+        self.assertNotIn("addrepo", calls)
+        self.assertNotIn("dnf install", calls)
+        self.assertNotIn("systemctl", calls)
 
 
 class SkillsExecutionTest(unittest.TestCase):
@@ -687,7 +724,9 @@ class SyncCheckTest(unittest.TestCase):
             f'{extra_flatpak.lstrip()}"; exit 0; fi\nexit 0',
         )
         write_stub(bin_dir, "rpm", "exit 0")
-        write_stub(bin_dir, "mise", 'if [ "$1" = "ls" ]; then echo "{}"; exit 0; fi\nexit 0')
+        write_stub(
+            bin_dir, "mise", 'if [ "$1" = "ls" ]; then echo "{}"; exit 0; fi\nexit 0'
+        )
         env = _base_env(bin_dir)
         env["CHEZMOI_SOURCE_DIR"] = str(REPO)
         env["HOME"] = str(home)

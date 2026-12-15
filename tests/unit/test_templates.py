@@ -29,7 +29,14 @@ class ChezmoiConfigTest(unittest.TestCase):
 
     def test_data_keys(self) -> None:
         text = read(".chezmoi.toml.tmpl")
-        for key in ("profile", "is_work", "name", "email", "personal_email", "work_email"):
+        for key in (
+            "profile",
+            "is_work",
+            "name",
+            "email",
+            "personal_email",
+            "work_email",
+        ):
             self.assertRegex(text, rf"(?m)^\s*{key} = ", key)
 
     def test_profile_uses_prompt_choice_not_bool(self) -> None:
@@ -71,7 +78,12 @@ class ChezmoiIgnoreTest(unittest.TestCase):
 
     def test_repo_only_files_never_deployed(self) -> None:
         text = read(".chezmoiignore")
-        for entry in ("install.sh", "tools/", ".chezmoiremove", ".config/zed/keymap.macos.json"):
+        for entry in (
+            "install.sh",
+            "tools/",
+            ".chezmoiremove",
+            ".config/zed/keymap.macos.json",
+        ):
             self.assertIn(entry, text)
 
     def test_chezmoiremove_lists_old_targets(self) -> None:
@@ -170,7 +182,7 @@ class ZshrcTemplateTest(unittest.TestCase):
     def test_workspace_variables(self) -> None:
         text = read("dot_zshrc.tmpl")
         for var in ("PROGRAMMING", "WORK", "PERSONAL"):
-            self.assertIn(f'export {var}=', text)
+            self.assertIn(f"export {var}=", text)
 
     def test_carapace_guarded_on_compdef(self) -> None:
         text = read("dot_zshrc.tmpl")
@@ -193,7 +205,9 @@ class IdeKeysTemplateTest(unittest.TestCase):
 
     def test_deploys_to_code_cursor_antigravity(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")
-        self.assertIn('for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"', text)
+        self.assertIn(
+            'for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"', text
+        )
         self.assertNotIn("Windsurf", text)
         self.assertIn("$BASE/$app/User", text)
 

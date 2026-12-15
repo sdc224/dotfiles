@@ -403,7 +403,9 @@ class InstallShScriptTest(unittest.TestCase):
         text = self.PATH.read_text()
         self.assertIn("--retry-all-errors", text)
         self.assertIn("net_cause", text)
-        self.assertNotIn('"$(curl -fsSL https://raw.githubusercontent.com/Homebrew', text)
+        self.assertNotIn(
+            '"$(curl -fsSL https://raw.githubusercontent.com/Homebrew', text
+        )
 
 
 class SyncScriptTest(unittest.TestCase):

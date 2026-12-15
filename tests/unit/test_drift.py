@@ -33,7 +33,7 @@ class AddToTomlTest(unittest.TestCase):
         return p
 
     def test_empty_inline_array(self) -> None:
-        p = self._file('[brew]\nformulae = []\n\n[cask]\ncasks = []\n')
+        p = self._file("[brew]\nformulae = []\n\n[cask]\ncasks = []\n")
         self.assertTrue(drift.add_to_toml(p, "cask", "casks", ["zed"]))
         data = tomllib.loads(p.read_text())
         self.assertEqual(data["cask"]["casks"], ["zed"])
@@ -47,13 +47,13 @@ class AddToTomlTest(unittest.TestCase):
         self.assertEqual(tomllib.loads(text)["dnf"]["packages"], ["git", "htop"])
 
     def test_missing_section_is_a_no_op(self) -> None:
-        p = self._file('[brew]\nformulae = []\n')
+        p = self._file("[brew]\nformulae = []\n")
         before = p.read_text()
         self.assertFalse(drift.add_to_toml(p, "flatpak", "packages", ["x"]))
         self.assertEqual(p.read_text(), before)
 
     def test_same_key_in_other_section_untouched(self) -> None:
-        p = self._file('[dnf]\npackages = []\n\n[flatpak]\npackages = []\n')
+        p = self._file("[dnf]\npackages = []\n\n[flatpak]\npackages = []\n")
         drift.add_to_toml(p, "flatpak", "packages", ["org.x.App"])
         data = tomllib.loads(p.read_text())
         self.assertEqual(data["dnf"]["packages"], [])
@@ -70,8 +70,12 @@ class DenyListTest(unittest.TestCase):
         (repo / "dot_config/packages").mkdir(parents=True)
         man = repo / "dot_config/packages/personal.toml"
         man.write_text("[brew]\nformulae = []\n\n[cask]\ncasks = []\n")
-        d = {"repo": str(repo), "profile": "personal", "files_edited": [],
-             "extra": [("cask", "postman"), ("brew", "htop")]}
+        d = {
+            "repo": str(repo),
+            "profile": "personal",
+            "files_edited": [],
+            "extra": [("cask", "postman"), ("brew", "htop")],
+        }
         with mock.patch("builtins.print"):
             changed = drift.adopt(d)
         data = tomllib.loads(man.read_text())
@@ -83,8 +87,10 @@ class DenyListTest(unittest.TestCase):
 class ChezmoiStatusTest(unittest.TestCase):
     def test_scripts_excluded_and_columns_split(self) -> None:
         out = "MM .zshrc\n M .config/ghostty/config\n"
-        with mock.patch.object(drift, "have", return_value=True), \
-             mock.patch.object(drift, "run", return_value=cp(out)) as run:
+        with (
+            mock.patch.object(drift, "have", return_value=True),
+            mock.patch.object(drift, "run", return_value=cp(out)) as run,
+        ):
             edited, pending = drift.chezmoi_files()
         self.assertIn("--exclude=scripts", run.call_args[0][0])
         self.assertEqual(edited, [".zshrc"])
@@ -93,7 +99,9 @@ class ChezmoiStatusTest(unittest.TestCase):
 
 class BrewProbeTest(unittest.TestCase):
     def test_failure_raises_with_cause(self) -> None:
-        err = cp(rc=1, stderr="Error: Homebrew's master branch is no longer supported.\n")
+        err = cp(
+            rc=1, stderr="Error: Homebrew's master branch is no longer supported.\n"
+        )
         with mock.patch.object(drift, "run", return_value=err):
             with self.assertRaises(drift.ProbeError) as ctx:
                 drift.installed_brew()
@@ -114,6 +122,7 @@ class MiseStateTest(unittest.TestCase):
             "hand": [{"installed": True}],
         }
         import json
+
         with mock.patch.object(drift, "run", return_value=cp(json.dumps(data))):
             missing, extra, stale = drift.mise_state()
         self.assertEqual(missing, ["fd"])
@@ -130,24 +139,43 @@ class PRPreflightTest(unittest.TestCase):
                 if " ".join(cmd).endswith(key):
                     return result
             return cp()
+
         return fake
 
     def test_raw_origin_url_gives_host_even_with_insteadof(self) -> None:
-        with mock.patch.object(drift, "run", self._run(
-                {"remote.origin.url": cp("https://github.com/sdc224/dotfiles.git\n")})):
-            self.assertEqual(drift.remote_info(self.REPO), ("github.com", "sdc224/dotfiles"))
-        with mock.patch.object(drift, "run", self._run(
-                {"remote.origin.url": cp("git@github.com:sdc224/dotfiles.git\n")})):
-            self.assertEqual(drift.remote_info(self.REPO), ("github.com", "sdc224/dotfiles"))
+        with mock.patch.object(
+            drift,
+            "run",
+            self._run(
+                {"remote.origin.url": cp("https://github.com/sdc224/dotfiles.git\n")}
+            ),
+        ):
+            self.assertEqual(
+                drift.remote_info(self.REPO), ("github.com", "sdc224/dotfiles")
+            )
+        with mock.patch.object(
+            drift,
+            "run",
+            self._run(
+                {"remote.origin.url": cp("git@github.com:sdc224/dotfiles.git\n")}
+            ),
+        ):
+            self.assertEqual(
+                drift.remote_info(self.REPO), ("github.com", "sdc224/dotfiles")
+            )
 
     def test_logged_in_elsewhere_names_both_hosts(self) -> None:
         table = {
             "remote.origin.url": cp("https://github.com/sdc224/dotfiles.git"),
             "auth status --hostname github.com": cp(rc=1),
-            "auth status": cp(stderr="  ✓ Logged in to github.intuit.com account me (keyring)"),
+            "auth status": cp(
+                stderr="  ✓ Logged in to github.intuit.com account me (keyring)"
+            ),
         }
-        with mock.patch.object(drift, "run", self._run(table)), \
-             mock.patch.object(drift, "have", return_value=True):
+        with (
+            mock.patch.object(drift, "run", self._run(table)),
+            mock.patch.object(drift, "have", return_value=True),
+        ):
             with self.assertRaises(drift.PRBlocked) as ctx:
                 drift.pr_preflight(self.REPO)
         msg = str(ctx.exception)
@@ -160,8 +188,10 @@ class PRPreflightTest(unittest.TestCase):
             "remote.origin.url": cp("https://github.com/sdc224/dotfiles.git"),
             "data --format json": cp('{"name": "S", "personal_email": "s@intuit.com"}'),
         }
-        with mock.patch.object(drift, "run", self._run(table)), \
-             mock.patch.object(drift, "have", return_value=True):
+        with (
+            mock.patch.object(drift, "run", self._run(table)),
+            mock.patch.object(drift, "have", return_value=True),
+        ):
             with self.assertRaises(drift.PRBlocked) as ctx:
                 drift.pr_preflight(self.REPO)
         self.assertIn("refusing to commit as work", str(ctx.exception))
@@ -169,24 +199,39 @@ class PRPreflightTest(unittest.TestCase):
     def test_existing_sync_pr_blocks_duplicate(self) -> None:
         table = {
             "remote.origin.url": cp("https://github.com/sdc224/dotfiles.git"),
-            "data --format json": cp('{"name": "S", "personal_email": "s@outlook.com"}'),
+            "data --format json": cp(
+                '{"name": "S", "personal_email": "s@outlook.com"}'
+            ),
             ".[].url": cp("https://github.com/sdc224/dotfiles/pull/7\n"),
         }
-        with mock.patch.object(drift, "run", self._run(table)), \
-             mock.patch.object(drift, "have", return_value=True):
+        with (
+            mock.patch.object(drift, "run", self._run(table)),
+            mock.patch.object(drift, "have", return_value=True),
+        ):
             with self.assertRaises(drift.PRBlocked) as ctx:
                 drift.pr_preflight(self.REPO)
         self.assertIn("pull/7", str(ctx.exception))
 
 
 class ExitCodeTest(unittest.TestCase):
-    CLEAN = {"os": "Darwin", "profile": "personal", "repo": "/r", "files_edited": [],
-             "files_pending": [], "missing": [], "extra": [], "failed": [],
-             "notes": [], "probe_errors": []}
+    CLEAN = {
+        "os": "Darwin",
+        "profile": "personal",
+        "repo": "/r",
+        "files_edited": [],
+        "files_pending": [],
+        "missing": [],
+        "extra": [],
+        "failed": [],
+        "notes": [],
+        "probe_errors": [],
+    }
 
     def _main(self, d: dict, mode: str) -> int:
-        with mock.patch.object(drift, "detect", return_value=d), \
-             mock.patch("builtins.print"):
+        with (
+            mock.patch.object(drift, "detect", return_value=d),
+            mock.patch("builtins.print"),
+        ):
             return drift.main([mode])
 
     def test_clean_check_is_zero(self) -> None:

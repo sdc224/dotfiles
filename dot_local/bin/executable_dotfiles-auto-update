@@ -106,12 +106,16 @@ if command -v dotfiles-sync &>/dev/null; then
       pr_rc=$?
       printf '%s\n' "$pr_out" >>"$LOG"
       case "$pr_rc" in
-        0) if grep -q '^✓ https://' <<<"$pr_out"; then DRIFT="drift-pr-opened"; fi ;;
-        3) DRIFT="drift-pr-blocked"
-           echo "auto-update: no PR: $(grep -m1 'cannot open a sync PR' <<<"$pr_out")" >&2
-           grep -m1 '  fix:' <<<"$pr_out" >&2 || true ;;
-        *) DRIFT="drift-pr-failed"
-           echo "auto-update: sync PR failed, see $LOG" >&2 ;;
+      0) if grep -q '^✓ https://' <<<"$pr_out"; then DRIFT="drift-pr-opened"; fi ;;
+      3)
+        DRIFT="drift-pr-blocked"
+        echo "auto-update: no PR: $(grep -m1 'cannot open a sync PR' <<<"$pr_out")" >&2
+        grep -m1 '  fix:' <<<"$pr_out" >&2 || true
+        ;;
+      *)
+        DRIFT="drift-pr-failed"
+        echo "auto-update: sync PR failed, see $LOG" >&2
+        ;;
       esac
     fi
   fi

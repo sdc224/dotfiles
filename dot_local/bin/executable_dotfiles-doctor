@@ -197,7 +197,7 @@ fi
 
 # 4. Manifests parse and obey the mise-first rule.
 if command -v python3 &>/dev/null; then
-  if python3 - "$REPO" <<'PY' 2>/dev/null; then
+  if python3 - "$REPO" <<'PY' 2>/dev/null
 import sys, tomllib, pathlib
 repo = pathlib.Path(sys.argv[1])
 BANNED = {"node", "python", "python@3.13", "python@3.12", "python@3.11",
@@ -210,6 +210,7 @@ for f in ("shared.toml", "work.toml", "personal.toml"):
         if BANNED & set(names):
             sys.exit(1)
 PY
+  then
     ok "manifests parse, mise-first holds"
   else
     fail "manifests unparseable or declare banned backends (see docs/DECISION.md)"
@@ -419,9 +420,9 @@ if [ -d "$HOME/Programming/Personal" ]; then
     rm -rf "$HOME/Programming/Personal/.doctor-probe"
   fi
   case "$email" in
-    *intuit*) fail "repos in ~/Programming/Personal commit as $email (fix: dotfiles-init, set personal email)" ;;
-    "") warn "no git email for ~/Programming/Personal (fix: dotfiles-init)" ;;
-    *) ok "git identity in ~/Programming/Personal: $email" ;;
+  *intuit*) fail "repos in ~/Programming/Personal commit as $email (fix: dotfiles-init, set personal email)" ;;
+  "") warn "no git email for ~/Programming/Personal (fix: dotfiles-init)" ;;
+  *) ok "git identity in ~/Programming/Personal: $email" ;;
   esac
 fi
 
