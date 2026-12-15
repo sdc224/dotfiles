@@ -1,7 +1,8 @@
 # Work profile: merged on top of shared.toml when the profile is `work`.
 # Work CLIs (kubectl, awscli, k9s, ...) are in mise, gated on is_work.
-# Slack, Zoom, Rancher Desktop and browsers are MDM-provided (docs/MDM.md).
-# Not approved, never install: JetBrains Toolbox, Postman.
+# Slack, Zoom and browsers are MDM-provided (docs/MDM.md).
+# Containers: Podman (shared.toml cask + mise), not Rancher Desktop.
+# Not approved, never install: JetBrains Toolbox, Postman, Docker Desktop.
 
 [brew]
 formulae = [

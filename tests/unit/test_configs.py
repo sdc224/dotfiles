@@ -209,8 +209,10 @@ class IdeSettingsTest(unittest.TestCase):
 class DocsConsistencyTest(unittest.TestCase):
     def test_mdm_apps_absent_from_manifests(self) -> None:
         mdm_text = read("docs/MDM.md")
-        for app in ("Slack", "Zoom", "Rancher Desktop"):
+        for app in ("Slack", "Zoom"):
             self.assertIn(app, mdm_text)
+        # Containers moved to Podman (mise + podman-desktop cask).
+        self.assertNotIn("Rancher Desktop (work-provided", mdm_text)
 
     def test_decision_doc_bans_match_lib(self) -> None:
         decision = read("docs/DECISION.md")

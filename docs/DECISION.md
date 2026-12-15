@@ -13,8 +13,10 @@
 #      Fedora: [dnf] / [flatpak]  |  Windows: [winget]
 #    Examples: ghostty, vscode, zed, grok-build-app, antigravity, fonts, duti.
 #    Linux GUI apps without a distro package: [linux_apps] (named installers).
-#    Not approved, never add: JetBrains Toolbox/IntelliJ, Postman.
-#    (slack, zoom, rancher-desktop are MDM-provided, never in manifests.)
+#    Not approved, never add: JetBrains Toolbox/IntelliJ, Postman, Docker Desktop.
+#    (slack, zoom are MDM-provided, never in manifests.)
+#    Containers on macOS: Podman. Engine, VM helpers, docker CLI and compose
+#    are mise tools; only the Podman Desktop GUI is a cask.
 #    Docker Engine is a Fedora-only exception: its daemon, container runtime,
 #    and matching CLI require DNF packages plus a system service. Do not split
 #    its CLI into mise and its daemon into DNF.

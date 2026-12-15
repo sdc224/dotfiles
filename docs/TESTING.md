@@ -93,7 +93,9 @@ job so `unit` stays fast (~0.2s, no `pip install`).
 - **Integration**: every feature in [TEST_PLAN.md](TEST_PLAN.md) has at least
   one automated case on each OS branch that can run it; OS-specific branches
   skip with a reason locally and run in CI (`tests.yml` matrix:
-  `macos-26`, `ubuntu-24.04`, `fedora:latest` container).
+  `macos-latest` arm64 (one job: unit + integration, so a PR waits for a
+  single macOS runner), `ubuntu-24.04`, `fedora:latest` container). Exact
+  macOS 26 parity runs in the scheduled `smoke-macos` and audit workflows.
 
 ## Work-profile assumptions under test
 
@@ -103,7 +105,8 @@ job so `unit` stays fast (~0.2s, no `pip install`).
 | kubectl in mise iff work | `test_mise_config` | `ChezmoiWorkProfileTest` |
 | mysql + work mise tools work-only | `test_manifests` | `DispatcherExecutionTest` |
 | gh credential helper personal-only | `test_templates` | `ChezmoiWorkProfileTest` |
-| Rancher/ZIA shell block work-only | `test_templates` | `ChezmoiWorkProfileTest` |
+| ZIA shell block work-only; no Rancher | `test_templates` | `ChezmoiWorkProfileTest` |
+| Podman: machine, corp CA, docker context, compose plugin | `test_containers` (stubbed podman/docker) | `test_converge` (zshrc + containers.conf render) |
 | Generated Windows-style keymaps parse, no malformed keys | `test_configs` | `ChezmoiWorkProfileTest` |
 | MDM apps never in manifests | `test_manifests` | — (manual verify) |
 

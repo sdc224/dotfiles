@@ -115,6 +115,7 @@ OS-specific notes (Ghostty COPR, launchd vs systemd, Docker stance, …) stay in
 | every apply | `run_after_99-summary` | Prints ok / needs-you / failed with cause and fix; first run shows what the terminal can do |
 | on change | `run_onchange_after_35-skills` | Symlinks personal skills into the host OS’s agent IDEs |
 | on change | `run_onchange_after_36-rules` | Deploys work (`commit-pr-jira`) or personal (`personal-commits`) agent rules |
+| on change | `run_onchange_after_45-containers` | Apple Silicon Macs: Podman machine (rootful, Apple Hypervisor), Zscaler root CA in the VM, `docker` context + compose plugin. Never fails the apply; problems land in the summary |
 | once | `run_once_after_40-enable-schedulers` | Weekly auto-update (host scheduler: launchd, systemd, …) |
 
 **Why chezmoi (not stow)?** Templates and data flags let one source tree serve every OS and profile. Sensitive or machine-local bits stay out of git (`~/.zsh_local`, `~/.gitconfig_local`).
@@ -129,7 +130,7 @@ Chezmoi data (from `.chezmoi.toml.tmpl`) gates **what** you get, not which OS yo
 
 | Flag | Effect |
 |---|---|
-| `is_work` | Work packages, work-gated mise tools (e.g. kubectl), work shell blocks (e.g. Rancher/ZIA when present), DXS commit rules |
+| `is_work` | Work packages, work-gated mise tools (e.g. kubectl), work shell blocks (e.g. ZIA cert store when present), DXS commit rules |
 | `personal_email` / `work_email` | Per-folder git identity via `includeIf` (`~/Programming/Personal`, `~/Programming/Work`) |
 
 ### Package backends (per OS)
@@ -284,6 +285,7 @@ Declared in `dot_config/mise/config.toml.tmpl`. If mise can install it, it **mus
 | Git | gh, lazygit, delta, difftastic |
 | Dev workflow | jq, yq, xh, hyperfine, just, watchexec, scc, ast-grep, shellcheck, shfmt, tealdeer, gum |
 | System | bottom, procs, fastfetch, gping, doggo, zellij, lazydocker, docker-cli (macOS), protoc |
+| Containers (Apple Silicon Macs) | podman, gvproxy + vfkit (VM helpers), docker-compose, docker-credential-osxkeychain; GUI: Podman Desktop (cask) |
 | Work only | kubectl, k9s, kubectx, stern, helm, awscli |
 
 Every tool resolves to a prebuilt binary (aqua/github backends): nothing compiles from source, nothing needs admin, and versions match on macOS and Linux. Homebrew stays for what it is best at: GUI apps (casks) and fonts.

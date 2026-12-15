@@ -13,7 +13,6 @@ verified against MDM after `chezmoi apply`.
 - Zscaler (ZIA cert store; note the ZIA profile.d sourcing in dotfiles is work-gated)
 - EON, UNIXi Security
 - Intuit Developer Desktop App, Intuit API Client Desktop
-- Rancher Desktop (work-provided daemon backing the brew `docker` CLI)
 - Slack (work workspace via Intelligent Hub, not brew)
 - Zoom (work-licensed via Intelligent Hub, not brew)
 - Microsoft Edge / Excel / Outlook / Firefox / Chrome (company-provided;

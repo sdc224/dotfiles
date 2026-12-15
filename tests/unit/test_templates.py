@@ -152,11 +152,20 @@ class GitconfigTemplateTest(unittest.TestCase):
 
 
 class ZshrcTemplateTest(unittest.TestCase):
-    def test_rancher_block_work_only(self) -> None:
+    def test_zia_block_work_only_and_rancher_gone(self) -> None:
         text = read("dot_zshrc.tmpl")
         self.assertTrue(repo.template_has_is_work_gate(text))
-        self.assertIn("RANCHER DESKTOP", text)
         self.assertIn("ZIA-CERT-STORE", text)
+        self.assertNotIn("RANCHER DESKTOP", text)
+        self.assertNotIn(".rd/bin", text)
+
+    def test_podman_docker_host_apple_silicon_only(self) -> None:
+        text = read("dot_zshrc.tmpl")
+        block = text.split('(eq .chezmoi.arch "arm64") -}}', 1)[1].split("{{ end", 1)[0]
+        self.assertIn("podman-machine-default-api.sock", block)
+        self.assertIn("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", block)
+        # No subprocess at shell start: the path is derived from TMPDIR.
+        self.assertNotIn("$(podman", block)
 
     def test_zsh_local_sourced(self) -> None:
         text = read("dot_zshrc.tmpl")

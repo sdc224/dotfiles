@@ -143,14 +143,20 @@ def find_transitive_declarations(data: dict) -> list[str]:
     ]
 
 
-def render_mise_template(text: str, *, is_work: bool, os_name: str = "darwin") -> str:
+def render_mise_template(
+    text: str, *, is_work: bool, os_name: str = "darwin", arch: str = "arm64"
+) -> str:
     """Render the simple `{{ if COND }}...{{ end }}` gates in config.toml.tmpl.
 
-    Supported conditions: `.is_work` and `eq .chezmoi.os "<os>"`. Gates are
+    Supported conditions: `.is_work`, `eq .chezmoi.os "<os>"` and
+    `and (eq .chezmoi.os "<os>") (eq .chezmoi.arch "<arch>")`. Gates are
     flat (never nested). Sufficient for unit tests without invoking chezmoi.
     """
     pattern = re.compile(
-        r"\{\{-?\s*if\s+(\.is_work|eq\s+\.chezmoi\.os\s+\"(\w+)\")\s*-?\}\}"
+        r"\{\{-?\s*if\s+(\.is_work"
+        r"|eq\s+\.chezmoi\.os\s+\"(\w+)\""
+        r"|and\s+\(eq\s+\.chezmoi\.os\s+\"(\w+)\"\)\s+"
+        r"\(eq\s+\.chezmoi\.arch\s+\"(\w+)\"\))\s*-?\}\}"
         r"(.*?)\{\{-?\s*end\s*-?\}\}",
         re.DOTALL,
     )
@@ -158,9 +164,11 @@ def render_mise_template(text: str, *, is_work: bool, os_name: str = "darwin") -
     def _replace(match: re.Match[str]) -> str:
         if match.group(1) == ".is_work":
             keep = is_work
-        else:
+        elif match.group(2):
             keep = match.group(2) == os_name
-        return match.group(3) if keep else ""
+        else:
+            keep = match.group(3) == os_name and match.group(4) == arch
+        return match.group(5) if keep else ""
 
     return pattern.sub(_replace, text)
 

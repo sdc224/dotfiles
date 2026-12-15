@@ -31,7 +31,15 @@ OS = platform.system()  # Darwin | Linux
 
 # Not approved: never adopted into a manifest, always reported for removal.
 DENY = {"jetbrains-toolbox", "postman", "com.getpostman.Postman",
-        "com.jetbrains.Toolbox", "intellij-idea", "intellij-idea-ce"}
+        "com.jetbrains.Toolbox", "intellij-idea", "intellij-idea-ce",
+        "docker-desktop", "com.docker.docker"}
+# Names that are only unapproved for one backend: the `docker` cask is Docker
+# Desktop, while the `docker` formula is just the CLI.
+DENY_LABELED = {("cask", "docker")}
+
+
+def denied(label: str, name: str) -> bool:
+    return name in DENY or (label, name) in DENY_LABELED
 
 # Known brew probe failures -> exact fix (keyed by the first 40 chars).
 BREW_FIX = {
@@ -265,10 +273,10 @@ def print_report(d: dict) -> None:
         for label, name in d["missing"]:
             say(f"    {label:8} {name}")
         say("  fix: dotfiles-sync --fix      (runs chezmoi apply + mise install)")
-    denied = [(lb, n) for lb, n in d["extra"] if n in DENY]
-    if denied:
-        say(f"\n⛔ not approved, remove ({len(denied)}):")
-        for label, name in denied:
+    blocked = [(lb, n) for lb, n in d["extra"] if denied(lb, n)]
+    if blocked:
+        say(f"\n⛔ not approved, remove ({len(blocked)}):")
+        for label, name in blocked:
             say(f"    {label:8} {name:32} {REMOVE[label].format(name)}")
     if d["extra"]:
         say(f"\n+ installed by hand, not in any manifest ({len(d['extra'])}):")
@@ -344,7 +352,7 @@ def adopt(d: dict, target: pathlib.Path | None = None) -> list[str]:
     keys = {"brew": ("brew", "formulae"), "cask": ("cask", "casks"),
             "flatpak": ("flatpak", "packages")}
     for label, (section, key) in keys.items():
-        names = [n for lb, n in d["extra"] if lb == label and n not in DENY]
+        names = [n for lb, n in d["extra"] if lb == label and not denied(lb, n)]
         if not names:
             continue
         rel = manifest_for(label, d["profile"])

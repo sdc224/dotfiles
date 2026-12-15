@@ -21,6 +21,7 @@ fix_for() { # <backend> <name> <cause>: the exact next step for a failure
     cask:* | brew:*) echo "brew install ${1/cask/--cask} $2   (then: chezmoi apply)" ;;
     mise:*) echo "mise install   (if GitHub rate limits: gh auth login, then retry)" ;;
     dnf:*) echo "sudo dnf install $2" ;;
+    containers:*) echo "dotfiles-containers setup   (report only: dotfiles-containers check)" ;;
     app:*) echo "chezmoi apply (retries); manual: see run_after_15-linux-apps.sh.tmpl for $2" ;;
     *) echo "chezmoi apply -v" ;;
   esac

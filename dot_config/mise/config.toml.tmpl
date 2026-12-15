@@ -69,6 +69,17 @@ lazydocker = "latest"
 {{ if eq .chezmoi.os "darwin" -}}
 docker-cli = "latest"   # Fedora gets docker-ce-cli from Docker's repo
 {{ end -}}
+{{ if and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64") -}}
+# Containers on macOS: Podman (approved; Docker Desktop is not, Rancher was
+# unstable). All from mise, so no admin and no Homebrew. Wired up by
+# `dotfiles-containers setup` (machine, CA, docker context, compose plugin).
+podman = "latest"       # engine + `podman machine` (Apple Hypervisor VM)
+"github:containers/gvisor-tap-vsock" = "latest"  # gvproxy: VM networking helper
+"github:crc-org/vfkit" = "latest"                # vfkit: runs the VM
+docker-compose = "latest"  # `docker compose` plugin and `podman compose`
+# docker login keeps secrets in the macOS keychain (credsStore = osxkeychain).
+"github:docker/docker-credential-helpers" = { version = "latest", matching = "osxkeychain", bin = "docker-credential-osxkeychain" }
+{{ end -}}
 protoc = "latest"
 {{ if .is_work -}}
 

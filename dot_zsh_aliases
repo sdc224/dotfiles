@@ -132,5 +132,5 @@ alias y='ya'
 # DOCKER & CONTAINERS
 # =========================================================================
 alias ld='lazydocker'
-# If using podman but want to type docker:
-# alias docker='podman'
+# macOS: the real docker CLI talks to Podman (docker context `podman`), so no
+# docker=podman alias is needed. Status and fixes: dotfiles-containers check.

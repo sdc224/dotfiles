@@ -98,6 +98,35 @@ class MiseTemplateTest(unittest.TestCase):
         self.assertIn("docker-cli", mac)
         self.assertNotIn("docker-cli", linux)
 
+    def test_podman_toolchain_apple_silicon_only(self) -> None:
+        # Podman ships macOS binaries for arm64 only; helpers come from mise
+        # too (no brew, no admin). Linux keeps Docker Engine.
+        podman = [
+            "podman",
+            "github:containers/gvisor-tap-vsock",
+            "github:crc-org/vfkit",
+            "docker-compose",
+            "github:docker/docker-credential-helpers",
+        ]
+        for is_work in (True, False):
+            mac = repo.mise_tool_names(repo.render_mise_template(TEXT, is_work=is_work))
+            for tool in podman:
+                self.assertIn(tool, mac)
+        intel = repo.mise_tool_names(
+            repo.render_mise_template(TEXT, is_work=True, arch="amd64")
+        )
+        linux = repo.mise_tool_names(
+            repo.render_mise_template(TEXT, is_work=True, os_name="linux")
+        )
+        for tool in podman:
+            self.assertNotIn(tool, intel)
+            self.assertNotIn(tool, linux)
+        self.assertIn("docker-cli", intel)
+
+    def test_credential_helper_renamed_to_plugin_name(self) -> None:
+        # Release assets are versioned; docker looks up the bare name.
+        self.assertIn('bin = "docker-credential-osxkeychain"', TEXT)
+
     def test_no_cargo_backends(self) -> None:
         # procs/scc come as prebuilt github binaries, never compiled from source.
         tools = repo.mise_tool_names(repo.render_mise_template(TEXT, is_work=True))

@@ -1,0 +1,29 @@
+{{ if and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64") -}}
+#!/usr/bin/env bash
+# Podman on Apple Silicon Macs: VM, corporate CA, docker context, plugins.
+# Re-runs when the setup script or its config changes; `dotfiles-doctor`
+# re-checks on every run, so a later failure is still caught.
+# script hash: {{ include "dot_local/bin/executable_dotfiles-containers" | sha256sum }}
+# config hash: {{ include "dot_config/containers/containers.conf.tmpl" | sha256sum }}
+set -uo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE/report.tsv"
+mkdir -p "$STATE"
+[ -f "$REPORT" ] && awk -F'\t' '$2 != "containers"' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+
+if [ "${DOTFILES_SKIP_CONTAINERS:-}" = 1 ]; then
+  printf 'skipped\tcontainers\tpodman\tDOTFILES_SKIP_CONTAINERS=1 (run: dotfiles-containers setup)\n' >>"$REPORT"
+  exit 0
+fi
+
+LOG="$(mktemp)"
+if dotfiles-containers setup 2>&1 | tee "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
+  printf 'ok\tcontainers\tpodman\tmachine running, docker → podman\n' >>"$REPORT"
+else
+  # The first ✗ line names the problem; dotfiles-containers printed its fix.
+  printf 'failed\tcontainers\tpodman\t%s\n' "$(grep -m1 '✗' "$LOG" | sed 's/^ *✗ //')" >>"$REPORT"
+fi
+rm -f "$LOG"
+exit 0
+{{ end -}}

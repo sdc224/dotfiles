@@ -27,6 +27,12 @@ Library/
 dot_config/systemd/
 {{ end }}
 
+# Podman machine config: Apple Silicon Macs only (Linux runs Docker Engine).
+{{ if not (and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64")) }}
+.config/containers/
+.local/bin/dotfiles-containers
+{{ end }}
+
 # IDE-specific config files that Chezmoi should not manage
 .idea/
 .vscode/

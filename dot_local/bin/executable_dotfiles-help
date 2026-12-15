@@ -100,6 +100,13 @@ row "ld" "lazydocker: containers UI" lazydocker
 row "zellij" "terminal multiplexer for SSH sessions"
 row "sysinfo" "fastfetch system summary" fastfetch
 
+h "Containers (Podman; docker CLI works unchanged)"
+row "docker run / compose up" "docker CLI and compose talk to the Podman VM" docker
+row "podman machine start" "start the VM after a reboot (or use Podman Desktop)" podman
+row "dotfiles-containers check" "VM, CA, docker context and plugins, with fixes" dotfiles-containers
+row "dotfiles-containers setup" "create or repair all of the above" dotfiles-containers
+row "Podman Desktop" "GUI: containers, images, volumes, Kubernetes (kind)" "app:Podman Desktop|podman-desktop"
+
 h "Editors (same Windows-style keys everywhere)"
 row "code ." "VS Code" code
 row "zd ." "Zed (VS Code theme, Material icons)" zed

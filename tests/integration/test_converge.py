@@ -5,7 +5,7 @@ dispatcher, dotfiles-sync, dotfiles-auto-update) with stubbed package
 managers, so they verify end-to-end behaviour without touching the host.
 
 Matrix intent (see docs/TEST_PLAN.md): CI runs this file on
-  macos-26 x {work, personal} and fedora container x {work, personal}.
+  macos-latest x {work, personal} and fedora container x {work, personal}.
 Locally it exercises the branch matching the current OS; OS-specific
 branches are skipped with a clear reason.
 """
@@ -140,9 +140,20 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
         w = render("work", ".config/git/work.gitconfig")
         self.assertIn('[credential "https://github.com"]\n    helper =\n', w)
 
-    def test_zshrc_rancher_block_work_only(self) -> None:
-        self.assertIn("RANCHER DESKTOP", render("work", ".zshrc"))
-        self.assertNotIn("RANCHER DESKTOP", render("personal", ".zshrc"))
+    def test_zshrc_podman_env_on_apple_silicon_only(self) -> None:
+        apple_silicon = sys.platform == "darwin" and platform.machine() == "arm64"
+        for profile in ("work", "personal"):
+            text = render(profile, ".zshrc")
+            self.assertNotIn("RANCHER DESKTOP", text)
+            self.assertEqual("podman-machine-default-api.sock" in text, apple_silicon)
+
+    def test_containers_conf_points_at_mise_helpers(self) -> None:
+        if not (sys.platform == "darwin" and platform.machine() == "arm64"):
+            self.skipTest("Podman machine config is Apple Silicon only")
+        text = render("work", ".config/containers/containers.conf")
+        self.assertIn("github-containers-gvisor-tap-vsock/latest", text)
+        self.assertIn("github-crc-org-vfkit/latest", text)
+        self.assertIn('provider = "applehv"', text)
 
     def test_gitconfig_per_folder_identity(self) -> None:
         work = render("work", ".gitconfig")
@@ -686,7 +697,7 @@ class SyncCheckTest(unittest.TestCase):
     SHARED_CASKS = (
         "ghostty visual-studio-code zed grok-build-app grok-build antigravity "
         "antigravity-ide antigravity-cli font-jetbrains-mono-nerd-font "
-        "font-meslo-lg-nerd-font"
+        "font-meslo-lg-nerd-font podman-desktop"
     )
 
     def _run_sync(
@@ -994,6 +1005,8 @@ class DoctorTest(unittest.TestCase):
             if gh_authed
             else "echo '✗ github.com: not logged in. fix: dotfiles-gh-login'; exit 1",
         )
+        # Podman is covered by tests/unit/test_containers.py; here it is ready.
+        write_stub(bin_dir, "dotfiles-containers", "echo 'containers: Podman'; exit 0")
         write_stub(
             bin_dir,
             "launchctl",

@@ -212,10 +212,16 @@ if [[ $- == *i* ]]; then
 
 fi
 
+{{ if and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64") -}}
+# Podman (dotfiles-containers setup): Docker API clients that ignore docker
+# contexts (Testcontainers, SDKs) use the machine socket. The socket lives
+# under the per-user TMPDIR, so no podman call is needed at shell start.
+export DOCKER_HOST="unix://${TMPDIR%/}/podman/podman-machine-default-api.sock"
+# Rootful machine: Ryuk mounts the VM's /var/run/docker.sock.
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+export TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=true
+{{ end -}}
 {{ if .is_work -}}
-### MANAGED BY RANCHER DESKTOP START (DO NOT EDIT)
-export PATH="$HOME/.rd/bin:$PATH"
-### MANAGED BY RANCHER DESKTOP END (DO NOT EDIT)
 # ZIA-CERT-STORE-MANAGED profile.d sourcing
 if [ -d /etc/profile.d ]; then
   for _zia_f in /etc/profile.d/*.sh; do [ -f "$_zia_f" ] && . "$_zia_f"; done

@@ -352,6 +352,25 @@ else
   fail "gh login required — run 'dotfiles-gh-login', then re-run doctor"
 fi
 
+# 10b. Containers (Apple Silicon Macs): Podman machine from mise, docker
+# CLI pointed at it, corporate CA trusted in the VM. Linux uses Docker Engine.
+if [ "$OS" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+  if ! command -v dotfiles-containers &>/dev/null; then
+    fail "dotfiles-containers missing — run 'chezmoi apply'"
+  elif ct_out="$(dotfiles-containers check 2>&1)"; then
+    ok "containers: Podman ready (docker → podman)"
+  elif ask_yes_no "Podman is not fully set up. Run dotfiles-containers setup now?"; then
+    if dotfiles-containers setup; then
+      fixed "containers: Podman ready"
+    else
+      fail "containers: setup incomplete — see the ✗ lines above"
+    fi
+  else
+    printf '%s\n' "$ct_out" | grep -v '^containers:' | sed 's/^/  /'
+    fail "containers: run 'dotfiles-containers setup', then re-run doctor"
+  fi
+fi
+
 # 11. Git identity (advisory only).
 if git config --global user.name &>/dev/null && git config --global user.email &>/dev/null; then
   ok "git identity set"

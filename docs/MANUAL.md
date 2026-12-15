@@ -8,10 +8,13 @@ This file lists what cannot be automated and must be installed by hand.
 
 1. Enroll the Mac and install **Intelligent Hub / Company Portal** first.
 2. From Company Portal, install everything in [MDM.md](MDM.md):
-   Slack, Zoom, Rancher Desktop, Beyond Identity, PingID, Zscaler,
+   Slack, Zoom, Beyond Identity, PingID, Zscaler,
    Falcon, CyberArk EPM, DisplayLink, EON, UNIXi Security.
 3. Sign into Slack (work workspace) and Zoom (work SSO).
-4. Start Rancher Desktop once so the `docker` CLI from brew has a daemon.
+4. Containers need nothing from the portal: `chezmoi apply` installs Podman
+   (CLI + VM helpers via mise, Podman Desktop via cask), creates the VM, trusts
+   the Zscaler root CA inside it and points `docker` at it. Rancher Desktop and
+   Docker Desktop are not used. Check any time: `dotfiles-containers check`.
 5. Bootstrap the repo (choose Machine profile `work`): `sh -c "$(curl -fsLS get.chezmoi.io)" -- init --apply --no-tty -v https://github.com/sdc224/dotfiles.git`
    This installs Chezmoi first; its first hook installs Homebrew if needed.
 6. Verify: `~/.local/bin/dotfiles-sync --check` should report clean; anything

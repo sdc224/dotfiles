@@ -4,8 +4,8 @@ This page covers every tool these dotfiles install: what each one is for, how to
 
 - **CLIs and runtimes** come from [mise](https://mise.jdx.dev/) (`dot_config/mise/config.toml.tmpl`). Each one is a prebuilt binary installed per user, so there is no admin, no compiling, and the same version on macOS and Linux.
 - **Desktop apps and fonts** come from Homebrew casks on macOS and from official repos, RPMs or tarballs on Linux (`dot_config/packages/*.toml`).
-- **Company apps** (Slack, Zoom, browsers, Rancher Desktop) come from MDM on work Macs. See [MDM.md](MDM.md).
-- **Not approved, never installed:** JetBrains Toolbox / IntelliJ, Postman. `dotfiles-sync` flags them for removal.
+- **Company apps** (Slack, Zoom, browsers) come from MDM on work Macs. See [MDM.md](MDM.md).
+- **Not approved, never installed:** JetBrains Toolbox / IntelliJ, Postman, Docker Desktop. `dotfiles-sync` flags them for removal.
 
 ## Start here: the ten you will use most
 
@@ -140,7 +140,35 @@ Up and Down move the cursor between lines while you edit a multi-line command, a
 | **gping** | ping | `gping google.com 1.1.1.1` | live latency graph for several hosts |
 | **doggo** | dig | `doggo example.com MX`, `doggo @1.1.1.1 example.com` | readable DNS answers, DoH/DoT support |
 | **lazydocker** (`ld`) | `docker ps` + logs | `ld` | containers, logs and stats in one screen |
-| **docker-cli** (macOS) | Docker Desktop's CLI | `docker …` against Rancher Desktop (work) or any engine | only the client, with no Docker Desktop licence |
+| **docker-cli** (macOS) | Docker Desktop's CLI | `docker …` (talks to Podman, below) | only the client, with no Docker Desktop licence |
+
+### Containers on a Mac: Podman
+
+**Replaces:** Docker Desktop (not approved) and Rancher Desktop (unstable).
+**Why Podman:** Intuit approves it, and it is light. It has no background daemon and runs a native arm64 VM on Apple's Hypervisor framework, with no Kubernetes running unless you ask for it. The engine, VM helpers, `docker` CLI and compose plugin all come from mise, so it needs no admin and no Homebrew. The only cask is the Podman Desktop GUI. Apple Silicon only.
+
+`chezmoi apply` sets everything up through `dotfiles-containers setup`:
+- a rootful VM sized to half your CPUs and RAM (max 8 GB), so ports below 1024, Docker socket mounts and Testcontainers behave as they do on Docker;
+- the Zscaler root CA trusted inside the VM, so image pulls work on the corporate network;
+- a `docker` context called `podman`, plus `DOCKER_HOST` in zsh for tools that ignore contexts;
+- the `docker compose` plugin and the keychain credential helper.
+
+```bash
+docker run --rm -p 8080:80 nginx      # the docker CLI you already know
+docker compose up -d                  # compose files work unchanged
+podman machine start                  # after a reboot (or tick auto-start in Podman Desktop)
+dotfiles-containers check             # every part, with the exact fix for anything wrong
+```
+
+| Tool | What it does |
+|---|---|
+| **podman** | Container engine and `podman machine` (the Linux VM) |
+| **gvproxy**, **vfkit** | VM networking and VM runner; Podman finds them through `~/.config/containers/containers.conf` |
+| **docker-compose** | `docker compose …`; `podman compose` uses it too |
+| **docker-credential-osxkeychain** | Keeps `docker login` secrets in the macOS keychain |
+| **Podman Desktop** | GUI for containers, images, volumes, and kind Kubernetes clusters |
+
+If an image pull fails with `x509: certificate signed by unknown authority`, run `dotfiles-containers setup` to re-install the CA in the VM. For another root CA (a VPN, say), drop its `.pem` file into `~/.config/dotfiles/ca/` and run setup again. Linux (Fedora) runs Docker Engine directly and needs no VM.
 
 **Work profile only:** **kubectl**, **k9s** (cluster UI: `k9s -n <ns>`), **kubectx / kubens** (switch context and namespace), **stern** (tail logs across pods: `stern api -n prod`), **helm**, **awscli**.
 
@@ -172,6 +200,7 @@ Up and Down move the cursor between lines while you edit a multi-line command, a
 | `dotfiles-sync --adopt` | The machine wins: record hand-installed tools and edited configs in the repo |
 | `dotfiles-sync --pr` | Same as `--adopt`, but on a branch with a pull request, without touching your checkout |
 | `dotfiles-gh-login` | Sign gh in to github.com (and the work host); `--check` only reports |
+| `dotfiles-containers check` / `setup` | Podman VM, CA, docker context and plugins: report, or create and repair |
 | `dotfiles-init` | Change the profile (work or personal) or the git identities |
 | `reload` | Restart zsh after an apply |
 

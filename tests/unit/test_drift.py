@@ -84,6 +84,35 @@ class DenyListTest(unittest.TestCase):
         self.assertEqual(changed, ["dot_config/packages/personal.toml"])
 
 
+class DockerDesktopDenyTest(unittest.TestCase):
+    def test_docker_desktop_cask_denied_but_cli_formula_allowed(self) -> None:
+        self.assertTrue(drift.denied("cask", "docker"))
+        self.assertTrue(drift.denied("cask", "docker-desktop"))
+        self.assertFalse(drift.denied("brew", "docker"))
+        self.assertFalse(drift.denied("cask", "podman-desktop"))
+
+    def test_report_lists_docker_desktop_for_removal(self) -> None:
+        d = {
+            "os": "darwin",
+            "repo": "/r",
+            "profile": "work",
+            "files_edited": [],
+            "files_pending": [],
+            "missing": [],
+            "extra": [("cask", "docker"), ("brew", "docker")],
+            "failed": [],
+            "notes": [],
+            "probe_errors": [],
+        }
+        lines: list[str] = []
+        with mock.patch("builtins.print", side_effect=lines.append):
+            drift.print_report(d)
+        text = "\n".join(lines)
+        blocked = text.split("not approved", 1)[1].split("installed by hand", 1)[0]
+        self.assertIn("remove (1)", blocked)
+        self.assertIn("brew uninstall --cask docker", blocked)
+
+
 class ChezmoiStatusTest(unittest.TestCase):
     def test_scripts_excluded_and_columns_split(self) -> None:
         out = "MM .zshrc\n M .config/ghostty/config\n"

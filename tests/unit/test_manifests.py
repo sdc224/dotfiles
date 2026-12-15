@@ -176,6 +176,13 @@ class WorkProfileTest(unittest.TestCase):
             )
             self.assertEqual(overlap, set(), f"overlap in {backend}")
 
+    def test_podman_desktop_cask_and_no_docker_desktop(self) -> None:
+        casks = repo.manifest_entries(SHARED)["cask"]
+        self.assertIn("podman-desktop", casks)
+        for manifest in (SHARED, WORK, PERSONAL):
+            names = repo.manifest_entries(manifest)["cask"]
+            self.assertTrue({"docker", "docker-desktop", "rancher"}.isdisjoint(names))
+
     def test_mdm_apps_never_declared(self) -> None:
         mdm = {"slack", "zoom", "rancher-desktop", "slack-app", "zoom-app"}
         for manifest in (SHARED, WORK, PERSONAL):

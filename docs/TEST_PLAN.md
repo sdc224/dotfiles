@@ -89,10 +89,11 @@ these installs.
 |---|---|
 | MySQL and work CLIs never install on personal | auto (`DispatcherExecutionTest`, render) |
 | kubectl never on personal (mise gate) | auto (render both profiles) |
-| MDM apps (Slack/Zoom/Rancher/…) never in manifests | unit (`test_manifests`) + manual Company Portal check |
+| MDM apps (Slack/Zoom/…) never in manifests; Docker Desktop never declared | unit (`test_manifests`) + manual Company Portal check |
 | `is_work` defaults true on macOS, false on Linux | unit (`test_templates`) + manual `chezmoi init` |
 | Personal uses gh credential helper; work does not | auto (render both profiles) |
-| Rancher/ZIA shell sourcing work-only | auto (render both profiles) |
+| ZIA shell sourcing work-only | auto (render both profiles) |
+| Podman on Apple Silicon (setup/check, DOCKER_HOST, containers.conf) | auto (stubbed podman/docker + render); real VM verified by hand |
 
 ## 9. Smoke (real install — weekly)
 
