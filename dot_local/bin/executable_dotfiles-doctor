@@ -196,8 +196,9 @@ elif [ "$OS" = "Linux" ]; then
 fi
 
 # 4. Manifests parse and obey the mise-first rule.
-if command -v python3 &>/dev/null; then
-  if python3 - "$REPO" <<'PY' 2>/dev/null
+# (A function, not a heredoc inside `if`: shfmt versions disagree on that form.)
+manifests_ok() {
+  python3 - "$REPO" 2>/dev/null <<'PY'
 import sys, tomllib, pathlib
 repo = pathlib.Path(sys.argv[1])
 BANNED = {"node", "python", "python@3.13", "python@3.12", "python@3.11",
@@ -210,7 +211,9 @@ for f in ("shared.toml", "work.toml", "personal.toml"):
         if BANNED & set(names):
             sys.exit(1)
 PY
-  then
+}
+if command -v python3 &>/dev/null; then
+  if manifests_ok; then
     ok "manifests parse, mise-first holds"
   else
     fail "manifests unparseable or declare banned backends (see docs/DECISION.md)"
