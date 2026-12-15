@@ -31,7 +31,16 @@ case "$1 $2" in
   *PodmanSocket*) echo "__SOCK__" ;;
   esac ;;
 "machine init") touch "$ST/exists"; echo stopped >"$ST/state" ;;
-"machine start") echo running >"$ST/state" ;;
+"machine start")
+  [ -f "$ST/start_hang" ] && exec sleep 30
+  if [ -f "$ST/start_fail_once" ]; then
+    rm "$ST/start_fail_once"
+    echo "Error: vfkit exited unexpectedly" >&2
+    exit 125
+  fi
+  echo running >"$ST/state" ;;
+"machine stop") [ -f "$ST/exists" ] && echo stopped >"$ST/state" ;;
+"machine rm") rm -f "$ST/exists" ;;
 "machine ssh")
   case "$4" in
   *tee*) cat >"$ST/ca.pem" ;;
@@ -145,6 +154,38 @@ class ContainersScriptTest(unittest.TestCase):
         self.assertNotIn("machine init", log)
         self.assertNotIn("tee", log)
         self.assertNotIn("context create", log)
+
+    def test_failed_first_boot_recreates_machine_once(self) -> None:
+        (self.state / "start_fail_once").write_text("")
+        proc = self.run_script("setup")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("first boot of podman-machine-default failed", proc.stdout)
+        self.assertIn("vfkit exited unexpectedly", proc.stdout)
+        log = (self.state / "log").read_text()
+        self.assertEqual(log.count("machine init"), 2)
+        self.assertIn("machine rm -f podman-machine-default", log)
+        self.assertIn("machine podman-machine-default started", proc.stdout)
+
+    def test_existing_machine_is_never_removed(self) -> None:
+        self.run_script("setup")
+        (self.state / "state").write_text("stopped\n")
+        (self.state / "start_fail_once").write_text("")
+        proc = self.run_script("setup")
+        self.assertEqual(proc.returncode, 1)
+        self.assertNotIn("machine rm", (self.state / "log").read_text())
+        self.assertIn("could not start the Podman machine", proc.stdout)
+        self.assertIn("this deletes its containers and images", proc.stdout)
+
+    def test_stuck_start_times_out_with_fix(self) -> None:
+        self.run_script("setup")
+        (self.state / "state").write_text("stopped\n")
+        (self.state / "start_hang").write_text("")
+        proc = self.run_script("setup", DOTFILES_PODMAN_START_TIMEOUT="2")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("no answer after 2s", proc.stdout)
+        self.assertIn(
+            "machine stop podman-machine-default", (self.state / "log").read_text()
+        )
 
     def test_check_reports_stopped_machine_with_fix(self) -> None:
         self.run_script("setup")
