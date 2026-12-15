@@ -1,0 +1,5 @@
+# Defaults for data keys added after a machine was initialised, so
+# `chezmoi update` keeps working without re-running `chezmoi init`.
+# Values in ~/.config/chezmoi/chezmoi.toml [data] always win.
+github_user = "sdc224"
+work_github_host = ""

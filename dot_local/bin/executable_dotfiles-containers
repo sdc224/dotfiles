@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# Containers on macOS with Podman (approved; Docker Desktop is not, and
+# Rancher Desktop was unstable). Every binary comes from mise, so nothing
+# needs admin or Homebrew: podman, gvproxy + vfkit (VM helpers), docker-cli,
+# docker-compose and docker-credential-osxkeychain.
+#
+#   dotfiles-containers setup   converge: machine, CA, docker context, plugins
+#   dotfiles-containers check   report only; exit 1 when something is wrong
+#
+# Each problem is printed with its cause and the exact fix. Safe to re-run.
+set -uo pipefail
+
+MACHINE="${DOTFILES_PODMAN_MACHINE:-podman-machine-default}"
+MISE_DIR="${MISE_DATA_DIR:-$HOME/.local/share/mise}"
+INSTALLS="$MISE_DIR/installs"
+GVPROXY="$INSTALLS/github-containers-gvisor-tap-vsock/latest/gvproxy"
+VFKIT="$INSTALLS/github-crc-org-vfkit/latest/vfkit"
+COMPOSE="$INSTALLS/docker-compose/latest/docker-compose"
+DOCKER_DIR="${DOCKER_CONFIG:-$HOME/.docker}"
+PD_SETTINGS="$HOME/.local/share/containers/podman-desktop/configuration/settings.json"
+CA_NAME="dotfiles-corp-ca.pem"
+CA_VM_PATH="/etc/pki/ca-trust/source/anchors/$CA_NAME"
+KEYCHAIN="${DOTFILES_CA_KEYCHAIN:-/Library/Keychains/System.keychain}"
+EXTRA_CA_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/ca"
+export PATH="$MISE_DIR/shims:$HOME/.local/bin:$PATH"
+
+problems=0
+ok() { printf '  ✓ %s\n' "$*"; }
+info() { printf '  · %s\n' "$*"; }
+bad() {
+  # bad <what> <cause> <fix>
+  printf '  ✗ %s\n      cause: %s\n      fix:   %s\n' "$1" "$2" "$3"
+  problems=$((problems + 1))
+}
+
+usage() {
+  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+platform_ok() {
+  if [ "$(uname -s)" != Darwin ]; then
+    info "not macOS: containers run on Docker Engine here (no VM needed)"
+    return 1
+  fi
+  if [ "$(uname -m)" != arm64 ]; then
+    bad "Podman for macOS ships Apple Silicon binaries only" \
+      "this Mac is $(uname -m)" \
+      "use an Apple Silicon Mac, or install Podman Desktop from the Intuit portal"
+    return 1
+  fi
+}
+
+tools_ok() {
+  local rc=0
+  if ! command -v podman >/dev/null 2>&1; then
+    bad "podman is not installed" "mise has not installed it yet" "mise install podman"
+    rc=1
+  fi
+  if [ ! -x "$GVPROXY" ] || [ ! -x "$VFKIT" ]; then
+    bad "Podman VM helpers missing (gvproxy/vfkit)" \
+      "expected under $INSTALLS (see ~/.config/containers/containers.conf)" \
+      "mise install github:containers/gvisor-tap-vsock github:crc-org/vfkit"
+    rc=1
+  fi
+  if ! command -v docker >/dev/null 2>&1; then
+    bad "docker CLI is not installed" "mise has not installed docker-cli" "mise install docker-cli"
+    rc=1
+  fi
+  return "$rc"
+}
+
+machine_field() { podman machine inspect "$MACHINE" --format "$1" 2>/dev/null; }
+machine_exists() { podman machine inspect "$MACHINE" >/dev/null 2>&1; }
+machine_running() { [ "$(machine_field '{{.State}}')" = running ]; }
+socket_path() { machine_field '{{.ConnectionInfo.PodmanSocket.Path}}'; }
+
+init_machine() {
+  # Half the cores (min 2) and half the RAM (2-8 GiB). Rootful, so ports
+  # below 1024, Docker socket mounts and Testcontainers behave as on Docker.
+  local cpus mem_mb
+  cpus=$(($(sysctl -n hw.ncpu) / 2))
+  [ "$cpus" -lt 2 ] && cpus=2
+  mem_mb=$(($(sysctl -n hw.memsize) / 1024 / 1024 / 2))
+  [ "$mem_mb" -gt 8192 ] && mem_mb=8192
+  [ "$mem_mb" -lt 2048 ] && mem_mb=2048
+  info "creating Podman machine $MACHINE ($cpus CPUs, $((mem_mb / 1024)) GiB, 100 GB disk; downloads ~1 GB once)"
+  local log
+  log="$(mktemp)"
+  if podman machine init --rootful --cpus "$cpus" --memory "$mem_mb" --disk-size 100 "$MACHINE" >"$log" 2>&1; then
+    ok "machine $MACHINE created"
+  else
+    bad "could not create the Podman machine" "$(tail -1 "$log")" \
+      "podman machine init --rootful $MACHINE   (full log above)"
+    tail -15 "$log" >&2
+    rm -f "$log"
+    return 1
+  fi
+  rm -f "$log"
+}
+
+start_machine() {
+  machine_running && return 0
+  local log
+  log="$(mktemp)"
+  if podman machine start "$MACHINE" >"$log" 2>&1; then
+    ok "machine $MACHINE started"
+  else
+    bad "could not start the Podman machine" "$(grep -iE 'error' "$log" | tail -1)" \
+      "podman machine start $MACHINE   (if it keeps failing: podman machine rm -f $MACHINE && dotfiles-containers setup)"
+    rm -f "$log"
+    return 1
+  fi
+  rm -f "$log"
+}
+
+# Corporate TLS inspection (Zscaler) re-signs registry traffic; the VM must
+# trust the same root the Mac trusts, or every pull fails with x509 errors.
+corp_ca() {
+  {
+    security find-certificate -a -c Zscaler -p "$KEYCHAIN" 2>/dev/null
+    if [ -d "$EXTRA_CA_DIR" ]; then
+      for f in "$EXTRA_CA_DIR"/*.pem; do [ -f "$f" ] && cat "$f"; done
+    fi
+  } | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/'
+}
+
+ca_sync() {
+  local pem want have
+  pem="$(corp_ca)"
+  if [ -z "$pem" ]; then
+    info "no corporate root CA on this Mac; registry TLS works as is"
+    return 0
+  fi
+  want="$(printf '%s\n' "$pem" | shasum -a 256 | cut -d' ' -f1)"
+  have="$(podman machine ssh "$MACHINE" "sha256sum $CA_VM_PATH 2>/dev/null" 2>/dev/null | cut -d' ' -f1)"
+  if [ "$want" = "$have" ]; then
+    ok "VM trusts the corporate root CA"
+    return 0
+  fi
+  [ "${1:-}" = check ] && {
+    bad "VM does not trust the corporate root CA" \
+      "image pulls fail with 'x509: certificate signed by unknown authority'" \
+      "dotfiles-containers setup"
+    return 1
+  }
+  if printf '%s\n' "$pem" | podman machine ssh "$MACHINE" \
+    "sudo tee $CA_VM_PATH >/dev/null && sudo update-ca-trust" >/dev/null 2>&1; then
+    ok "corporate root CA installed in the VM"
+  else
+    bad "could not install the corporate root CA in the VM" "podman machine ssh failed" \
+      "podman machine ssh $MACHINE (check it works), then dotfiles-containers setup"
+    return 1
+  fi
+}
+
+docker_context() {
+  local sock current
+  sock="$(socket_path)"
+  if [ -z "$sock" ]; then
+    bad "Podman API socket unknown" "machine $MACHINE has no socket yet" "podman machine start $MACHINE"
+    return 1
+  fi
+  current="$(docker context inspect podman --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"
+  if [ "${1:-}" = check ]; then
+    if [ "$current" = "unix://$sock" ] && [ "$(docker context show 2>/dev/null)" = podman ]; then
+      ok "docker CLI uses the podman context"
+    else
+      bad "docker CLI is not pointed at Podman" "docker context 'podman' missing or not current" \
+        "dotfiles-containers setup"
+    fi
+    return 0
+  fi
+  if [ -z "$current" ]; then
+    docker context create podman --description "Podman machine $MACHINE" \
+      --docker "host=unix://$sock" >/dev/null
+  elif [ "$current" != "unix://$sock" ]; then
+    docker context update podman --docker "host=unix://$sock" >/dev/null
+  fi
+  docker context use podman >/dev/null 2>&1 && ok "docker CLI uses the podman context"
+}
+
+# docker CLI plugins and the credential store. Links left by Rancher Desktop
+# (~/.rd/bin) break once it is gone; repoint them at the mise binaries.
+docker_plugins() {
+  local mode="${1:-setup}" link="$DOCKER_DIR/cli-plugins/docker-compose" target
+  target="$(readlink "$link" 2>/dev/null || true)"
+  if [ "$target" = "$COMPOSE" ] && [ -x "$COMPOSE" ]; then
+    ok "docker compose plugin from mise"
+  elif [ "$mode" = check ]; then
+    bad "docker compose plugin not linked to mise" "${target:-no link} at $link" "dotfiles-containers setup"
+  elif [ -x "$COMPOSE" ]; then
+    mkdir -p "$DOCKER_DIR/cli-plugins"
+    ln -sfn "$COMPOSE" "$link" && ok "docker compose plugin linked (mise)"
+  else
+    bad "docker-compose is not installed" "mise has not installed it" "mise install docker-compose"
+  fi
+
+  local p
+  for p in "$DOCKER_DIR"/cli-plugins/*; do
+    [ -L "$p" ] && [ ! -e "$p" ] || continue
+    bad "broken docker plugin link $(basename "$p")" "points to $(readlink "$p") (Rancher Desktop removed?)" \
+      "rm '$p'"
+  done
+
+  local store
+  store="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("credsStore",""))' \
+    "$DOCKER_DIR/config.json" 2>/dev/null)"
+  if [ -n "$store" ] && ! command -v "docker-credential-$store" >/dev/null 2>&1; then
+    bad "docker credential helper '$store' missing" "docker login and private pulls fail" \
+      "mise install github:docker/docker-credential-helpers (for osxkeychain)"
+  elif [ -n "$store" ]; then
+    ok "docker credentials in '$store'"
+  fi
+}
+
+# Podman Desktop runs from Finder without the shell PATH: give it the mise
+# podman explicitly. Only the one key is touched; other settings are kept.
+podman_desktop() {
+  [ -d "/Applications/Podman Desktop.app" ] || [ -d "$HOME/Applications/Podman Desktop.app" ] || return 0
+  local bin="$INSTALLS/podman/latest/usr/bin/podman"
+  [ -x "$bin" ] || return 0
+  if [ "${1:-}" = check ]; then
+    if python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1])).get("podman.binary.path")!=sys.argv[2])' \
+      "$PD_SETTINGS" "$bin" 2>/dev/null; then
+      ok "Podman Desktop uses the mise podman"
+    else
+      bad "Podman Desktop may not find podman" "podman.binary.path is not set" "dotfiles-containers setup"
+    fi
+    return 0
+  fi
+  mkdir -p "$(dirname "$PD_SETTINGS")"
+  python3 - "$PD_SETTINGS" "$bin" <<'PY' && ok "Podman Desktop uses the mise podman"
+import json, os, sys
+path, binary = sys.argv[1], sys.argv[2]
+data = {}
+if os.path.exists(path):
+    with open(path) as f:
+        data = json.load(f)
+data["podman.binary.path"] = binary
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(data, f, indent=2)
+os.replace(tmp, path)
+PY
+}
+
+cmd_setup() {
+  echo "containers: Podman"
+  platform_ok || return 0
+  tools_ok || return 1
+  machine_exists || init_machine || return 1
+  start_machine || return 1
+  ca_sync
+  docker_context
+  docker_plugins setup
+  podman_desktop
+  if docker info >/dev/null 2>&1; then
+    ok "docker → Podman $(docker version --format '{{.Server.Version}}' 2>/dev/null)"
+  else
+    bad "docker cannot reach Podman" "$(docker info 2>&1 | grep -i error | head -1)" \
+      "podman machine stop $MACHINE && podman machine start $MACHINE"
+  fi
+  [ "$problems" -eq 0 ]
+}
+
+cmd_check() {
+  echo "containers: Podman"
+  platform_ok || return 0
+  tools_ok || return 1
+  if ! machine_exists; then
+    bad "no Podman machine" "setup has not run on this Mac" "dotfiles-containers setup"
+    return 1
+  fi
+  if ! machine_running; then
+    bad "Podman machine $MACHINE is stopped" "it does not start at login by itself" \
+      "podman machine start $MACHINE   (or enable auto-start in Podman Desktop)"
+    return 1
+  fi
+  ok "machine $MACHINE running"
+  ca_sync check
+  docker_context check
+  docker_plugins check
+  podman_desktop check
+  [ "$problems" -eq 0 ]
+}
+
+case "${1:-}" in
+setup) cmd_setup ;;
+check) cmd_check ;;
+-h | --help | help | "") usage ;;
+*)
+  usage >&2
+  exit 2
+  ;;
+esac

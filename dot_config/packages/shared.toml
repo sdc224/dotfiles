@@ -1,30 +1,35 @@
 # Shared packages: installed on every machine (work Mac + personal Fedora).
-# Single source of truth. The dispatcher (run_onchange_after_10-install-packages.sh.tmpl)
-# reads this plus work.toml OR personal.toml depending on `is_work`.
-# Backend rule (see docs/DECISION.md): if mise has it, it MUST NOT appear here.
-# Transitive brew deps (openssl, sqlite, icu4c, ...) are never listed.
+# The dispatcher (run_onchange_after_10-install-packages.sh.tmpl) reads this
+# plus work.toml OR personal.toml depending on the profile.
+#
+# Backend rule (docs/DECISION.md): every CLI tool lives in mise
+# (dot_config/mise/config.toml.tmpl) — prebuilt binaries, per-user, no admin,
+# same version on macOS and Linux. Homebrew is only for GUI apps (casks),
+# fonts and the few macOS-only formulae mise cannot provide.
 
 [brew]
 formulae = [
-  "git",               # newer than Apple git (macOS only, Fedora uses dnf)
-  "duti",              # macOS default-app setter for .sh/.zsh associations
-  "tealdeer",          # tldr client; stays in brew until mise ships arm64 binary
-  "docker",            # docker CLI only; daemon comes from Rancher Desktop (work-provided)
-  "docker-completion",
-  "protobuf",          # protoc compiler
+  "git",   # newer than Apple's git; macOS only (Fedora's git is current)
+  "duti",  # macOS default-app setter for .sh/.zsh associations
 ]
 
 [cask]
 casks = [
+  # Terminal + editors
   "ghostty",
   "visual-studio-code",
-  "cursor",
+  "zed",
+  "grok-build-app",      # Grok Build desktop (formerly Cursor; cask was `cursor`)
+  "grok-build",          # Grok Build terminal agent (`grok`)
+  "antigravity",         # Google Antigravity 2.0 (agent manager)
+  "antigravity-ide",     # Antigravity IDE (editor)
+  "antigravity-cli",     # Antigravity CLI (`agy`)
+  # Containers: Podman Desktop GUI (approved). Engine + CLIs come from mise.
+  "podman-desktop",
+  # Fonts (Ghostty also bundles JetBrains Mono + Nerd Font symbols)
   "font-jetbrains-mono-nerd-font",
   "font-meslo-lg-nerd-font",
-  # Browsers are delivered by Intelligent Hub on work machines. Keep them
-  # outside dotfiles so setup neither requests elevation nor replaces MDM apps.
-  # Windsurf rebranded to Devin Desktop (brew cask token devin-desktop) —
-  # not installed here; install by hand if you want it.
+  # Browsers, Slack, Zoom: MDM on work Macs (docs/MDM.md), never here.
 ]
 
 [dnf]
@@ -32,17 +37,29 @@ packages = [
   "git",
   "curl",
   "zsh",
-  "wl-clipboard",      # Wayland clipboard parity for Ghostty copy/paste
+  "wl-clipboard",  # Wayland clipboard for Ghostty/Zed copy-paste
 ]
-# Note: gh lives in mise (cross-platform), never in dnf. Fresh-machine GitHub
-# auth waits until `mise install` provides gh.
 
 [flatpak]
 packages = []
 
+# Linux GUI apps without a distro package. Each name maps to a named installer
+# in run_onchange_after_15-linux-apps.sh.tmpl (official repo, RPM or tarball).
+[linux_apps]
+apps = [
+  "ghostty",          # scottames/ghostty COPR (listed on ghostty.org)
+  "vscode",           # packages.microsoft.com yum repo
+  "zed",              # zed.dev/install.sh -> ~/.local/zed.app
+  "grok-build-app",   # official RPM (package name still `cursor`)
+  "grok-build",       # x.ai CLI installer
+  "antigravity",      # official tarball -> ~/.local/opt/antigravity
+  "antigravity-ide",  # official tarball -> ~/.local/opt/antigravity-ide
+  "antigravity-cli",  # antigravity.google/cli/install.sh -> ~/.local/bin/agy
+]
+
 [winget]
 packages = [
   "Git.Git",
-  "Ghostty.Ghostty",
   "Microsoft.VisualStudioCode",
+  "ZedIndustries.Zed",
 ]

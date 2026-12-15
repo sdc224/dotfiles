@@ -1,0 +1,20 @@
+{{- $workHost := .work_github_host -}}{{- if and .is_work (not $workHost) -}}{{- $workHost = "github.intuit.com" -}}{{- end -}}
+# ~/Programming/Personal (included from ~/.gitconfig): personal identity and
+# ONLY the personal github.com account. Work credentials are switched off here,
+# so a personal repo can never push with, or leak to, the work account.
+[user]
+    name = {{ .name | quote }}
+    email = {{ .personal_email | quote }}
+[credential "https://github.com"]
+    helper =
+    helper = !gh auth git-credential
+{{- if .github_user }}
+    username = {{ .github_user }}
+{{- end }}
+[credential "https://gist.github.com"]
+    helper =
+    helper = !gh auth git-credential
+{{ if $workHost -}}
+[credential "https://{{ $workHost }}"]
+    helper =
+{{ end -}}

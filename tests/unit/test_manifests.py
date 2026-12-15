@@ -1,7 +1,7 @@
 """Unit tests: package manifests (shared/work/personal) + mise-first policy.
 
 Covers docs/DECISION.md rules, the dispatcher merge order, work-profile
-assumptions (IntelliJ/AWS/MySQL work-only), and MDM exclusions.
+assumptions (MySQL work-only, no casks on work), and MDM exclusions.
 """
 
 import pathlib
@@ -21,7 +21,7 @@ class ManifestShapeTest(unittest.TestCase):
             self.assertIsInstance(manifest, dict)
 
     def test_expected_sections_only(self) -> None:
-        allowed = {"brew", "cask", "dnf", "flatpak", "winget"}
+        allowed = {"brew", "cask", "dnf", "flatpak", "linux_apps", "winget"}
         for manifest in (SHARED, WORK, PERSONAL):
             self.assertTrue(set(manifest) <= allowed, set(manifest) - allowed)
 
@@ -40,6 +40,33 @@ class ManifestShapeTest(unittest.TestCase):
     def test_manifest_files_exist(self) -> None:
         for name in ("shared.toml", "work.toml", "personal.toml"):
             self.assertTrue((REPO / "dot_config/packages" / name).is_file())
+
+
+class LinuxAppsTest(unittest.TestCase):
+    def test_shared_linux_apps_have_named_installers(self) -> None:
+        apps = SHARED["linux_apps"]["apps"]
+        script = (REPO / "run_after_15-linux-apps.sh.tmpl").read_text()
+        self.assertEqual(
+            sorted(apps),
+            sorted(
+                [
+                    "ghostty",
+                    "vscode",
+                    "zed",
+                    "grok-build-app",
+                    "grok-build",
+                    "antigravity",
+                    "antigravity-ide",
+                    "antigravity-cli",
+                ]
+            ),
+        )
+        for app in apps:
+            self.assertIn(app, script, f"no installer for linux app {app}")
+
+    def test_overlays_declare_empty_linux_apps(self) -> None:
+        for manifest in (WORK, PERSONAL):
+            self.assertEqual(manifest["linux_apps"]["apps"], [])
 
 
 class MiseFirstPolicyTest(unittest.TestCase):
@@ -66,36 +93,63 @@ class MiseFirstPolicyTest(unittest.TestCase):
                 f"{label} lists transitive deps",
             )
 
-    def test_protobuf_is_explicit_exception(self) -> None:
-        # protoc has no mise backend, so the shared brew entry is intentional.
-        self.assertIn("protobuf", repo.manifest_entries(SHARED)["brew"])
-        self.assertNotIn("protobuf", repo.TRANSITIVE_BREW_DEPS - {"protobuf"} or set())
+    def test_protobuf_awscli_tealdeer_docker_moved_to_mise(self) -> None:
+        # These used to be brew formulae; mise owns them now.
+        for manifest in (SHARED, WORK, PERSONAL):
+            brew = repo.manifest_entries(manifest)["brew"]
+            for name in ("protobuf", "awscli", "tealdeer", "docker"):
+                self.assertNotIn(name, brew)
+
+    def test_brew_formulae_are_minimal(self) -> None:
+        self.assertEqual(repo.manifest_entries(SHARED)["brew"], ["git", "duti"])
+        self.assertEqual(repo.manifest_entries(WORK)["brew"], ["mysql"])
+        self.assertEqual(repo.manifest_entries(PERSONAL)["brew"], [])
 
 
 class WorkProfileTest(unittest.TestCase):
-    def test_work_has_aws_mysql(self) -> None:
+    def test_work_has_mysql_only_formula(self) -> None:
         brew = repo.manifest_entries(WORK)["brew"]
-        self.assertIn("awscli", brew)
         self.assertIn("mysql", brew)
+        self.assertNotIn("awscli", brew)
 
-    def test_work_has_toolbox_postman_not_intellij_cask(self) -> None:
-        # IntelliJ comes from JetBrains Toolbox, not the intellij-idea cask.
-        casks = repo.manifest_entries(WORK)["cask"]
-        self.assertIn("jetbrains-toolbox", casks)
-        self.assertIn("postman", casks)
-        self.assertNotIn("intellij-idea", casks)
+    def test_work_has_no_casks(self) -> None:
+        self.assertEqual(repo.manifest_entries(WORK)["cask"], [])
 
-    def test_shared_has_no_windsurf_or_devin(self) -> None:
-        # Windsurf rebranded to devin-desktop; we install neither.
+    def test_shared_casks(self) -> None:
         casks = repo.manifest_entries(SHARED)["cask"]
-        self.assertNotIn("windsurf", casks)
-        self.assertNotIn("devin-desktop", casks)
+        for cask in (
+            "ghostty",
+            "visual-studio-code",
+            "zed",
+            "grok-build-app",
+            "grok-build",
+            "antigravity",
+            "antigravity-ide",
+            "antigravity-cli",
+        ):
+            self.assertIn(cask, casks)
+        nerd = [c for c in casks if c.startswith("font-") and "nerd-font" in c]
+        self.assertEqual(len(nerd), 2, nerd)
 
-    def test_personal_has_no_intellij(self) -> None:
-        entries = repo.manifest_entries(PERSONAL)
-        for backend, names in entries.items():
-            self.assertNotIn("intellij-idea", names, backend)
-            self.assertNotIn("jetbrains-toolbox", names, backend)
+    def test_removed_apps_never_declared(self) -> None:
+        # Not approved or renamed: IntelliJ, Toolbox, Windsurf, Postman, Cursor.
+        removed = {
+            "intellij-idea",
+            "jetbrains-toolbox",
+            "windsurf",
+            "devin-desktop",
+            "postman",
+            "cursor",
+            "com.getpostman.Postman",
+        }
+        for manifest in (SHARED, WORK, PERSONAL):
+            for backend, names in repo.manifest_entries(manifest).items():
+                self.assertTrue(
+                    removed.isdisjoint(names), f"removed app in {backend}: {names}"
+                )
+
+    def test_personal_has_no_flatpaks(self) -> None:
+        self.assertEqual(repo.manifest_entries(PERSONAL)["flatpak"], [])
 
     def test_personal_has_no_mysql(self) -> None:
         entries = repo.manifest_entries(PERSONAL)
@@ -114,10 +168,6 @@ class WorkProfileTest(unittest.TestCase):
             "docker-compose-plugin",
         ):
             self.assertIn(package, dnf)
-        # Flathub app-id is com.getpostman.Postman (not com.postman.Postman).
-        flatpak = repo.manifest_entries(PERSONAL)["flatpak"]
-        self.assertIn("com.getpostman.Postman", flatpak)
-        self.assertNotIn("com.postman.Postman", flatpak)
 
     def test_work_and_personal_do_not_overlap(self) -> None:
         for backend in ("brew", "cask", "dnf", "flatpak", "winget"):
@@ -125,6 +175,13 @@ class WorkProfileTest(unittest.TestCase):
                 repo.manifest_entries(PERSONAL)[backend]
             )
             self.assertEqual(overlap, set(), f"overlap in {backend}")
+
+    def test_podman_desktop_cask_and_no_docker_desktop(self) -> None:
+        casks = repo.manifest_entries(SHARED)["cask"]
+        self.assertIn("podman-desktop", casks)
+        for manifest in (SHARED, WORK, PERSONAL):
+            names = repo.manifest_entries(manifest)["cask"]
+            self.assertTrue({"docker", "docker-desktop", "rancher"}.isdisjoint(names))
 
     def test_mdm_apps_never_declared(self) -> None:
         mdm = {"slack", "zoom", "rancher-desktop", "slack-app", "zoom-app"}
@@ -137,29 +194,31 @@ class DispatcherMergeTest(unittest.TestCase):
     def test_work_plan_contains_shared_plus_work(self) -> None:
         plan = repo.merged_plan(SHARED, WORK)
         self.assertIn("brew:git", plan)
-        self.assertIn("brew:awscli", plan)
-        self.assertIn("cask:jetbrains-toolbox", plan)
-        self.assertNotIn("cask:intellij-idea", plan)
+        self.assertIn("brew:duti", plan)
+        self.assertIn("brew:mysql", plan)
+        self.assertIn("cask:ghostty", plan)
+        self.assertNotIn("brew:awscli", plan)
+        self.assertNotIn("cask:jetbrains-toolbox", plan)
         self.assertNotIn("cask:windsurf", plan)
 
     def test_personal_plan_contains_shared_plus_personal(self) -> None:
         plan = repo.merged_plan(SHARED, PERSONAL)
         self.assertIn("brew:git", plan)
         self.assertIn("dnf:neovim", plan)
-        self.assertNotIn("cask:intellij-idea", plan)
+        self.assertNotIn("brew:mysql", plan)
         self.assertNotIn("cask:jetbrains-toolbox", plan)
 
     def test_plan_dedupes_shared_first(self) -> None:
         plan = repo.merged_plan(SHARED, WORK)
         self.assertEqual(len(plan), len(set(plan)))
-        self.assertLess(plan.index("brew:git"), plan.index("brew:awscli"))
+        self.assertLess(plan.index("brew:git"), plan.index("brew:mysql"))
 
     def test_plan_for_backend_filters(self) -> None:
         plan = repo.merged_plan(SHARED, WORK)
         brew = repo.plan_for_backend(plan, "brew")
         self.assertIn("git", brew)
-        self.assertIn("awscli", brew)
-        self.assertNotIn("intellij-idea", brew)
+        self.assertIn("mysql", brew)
+        self.assertNotIn("awscli", brew)
 
     def test_missing_overlay_loads_empty(self) -> None:
         missing = repo.load_toml(pathlib.Path("/nonexistent/overlay.toml"))

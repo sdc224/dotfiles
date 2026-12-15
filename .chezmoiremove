@@ -1,0 +1,3 @@
+# Targets from earlier versions of this repo; chezmoi deletes them on apply.
+.config/ide/keybindings.json
+.config/ide/intellij

@@ -109,8 +109,22 @@ class TestsWorkflowTest(unittest.TestCase):
         self.assertIn("coverage", self.TEXT)
 
     def test_matrix_covers_mac_and_linux(self) -> None:
-        self.assertIn("macos-26", self.TEXT)
+        self.assertIn("macos-latest", self.TEXT)
         self.assertIn("ubuntu-24.04", self.TEXT)
+
+    def test_single_mac_job_runs_unit_and_integration(self) -> None:
+        # One macOS runner per PR: queue time is the bottleneck, not CPU.
+        self.assertEqual(self.TEXT.count("runs-on: macos"), 1)
+        mac = self.TEXT.split("  mac:", 1)[1].split("\n  integration-linux:", 1)[0]
+        self.assertIn("tests/unit", mac)
+        self.assertIn("tests/integration", mac)
+        self.assertNotIn("run: brew install", mac)
+
+    def test_stale_runs_cancelled_and_jobs_bounded(self) -> None:
+        self.assertIn("cancel-in-progress: true", self.TEXT)
+        self.assertEqual(
+            self.TEXT.count("timeout-minutes:"), self.TEXT.count("runs-on:")
+        )
 
     def test_fedora_container_job_exists(self) -> None:
         self.assertIn("fedora", self.TEXT)

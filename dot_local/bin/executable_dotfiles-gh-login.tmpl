@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+{{ $workHost := .work_github_host -}}{{- if and .is_work (not $workHost) -}}{{- $workHost = "github.intuit.com" -}}{{- end -}}
+# Log gh in to every GitHub host this machine uses, one account per host:
+#   github.com                 personal ({{ .github_user }})  -> ~/Programming/Personal
+{{- if $workHost }}
+#   {{ $workHost }}    work                          -> ~/Programming/Work
+{{- end }}
+# git uses these logins through `gh auth git-credential`; ~/.gitconfig
+# limits each account to its own folder. Safe to re-run: logged-in hosts
+# are only verified.
+# Usage: dotfiles-gh-login [--check]
+set -uo pipefail
+
+CHECK=0
+[ "${1:-}" = "--check" ] && CHECK=1
+PERSONAL_USER={{ .github_user | quote }}
+HOSTS=("github.com")
+{{- if $workHost }}
+HOSTS+=({{ $workHost | quote }})
+{{- end }}
+
+if ! command -v gh >/dev/null 2>&1; then
+  echo "✗ gh is not installed. fix: mise install gh" >&2
+  exit 2
+fi
+
+login_of() { # current account for a host, empty if logged out
+  gh api --hostname "$1" user -q .login 2>/dev/null || true
+}
+
+rc=0
+for host in "${HOSTS[@]}"; do
+  who="$(login_of "$host")"
+  if [ -z "$who" ]; then
+    if [ "$CHECK" = 1 ] || [ ! -t 0 ]; then
+      echo "✗ $host: not logged in. fix: dotfiles-gh-login"
+      rc=1
+      continue
+    fi
+    echo "→ $host: opening the browser to log in"
+    if [ "$host" = github.com ] && [ -n "$PERSONAL_USER" ]; then
+      echo "  sign in as your PERSONAL account ($PERSONAL_USER), not a work one"
+    fi
+    gh auth login --hostname "$host" --git-protocol https --web || {
+      echo "✗ $host: login failed (cause above). Re-run: dotfiles-gh-login"
+      rc=1
+      continue
+    }
+    who="$(login_of "$host")"
+  fi
+  if [ "$host" = github.com ] && [ -n "$PERSONAL_USER" ] && [ "$who" != "$PERSONAL_USER" ]; then
+    echo "✗ github.com: logged in as '$who', expected personal '$PERSONAL_USER'."
+    echo "  fix: gh auth login --hostname github.com  (add $PERSONAL_USER), then: gh auth switch --hostname github.com --user $PERSONAL_USER"
+    rc=1
+    continue
+  fi
+  echo "✓ $host: $who"
+done
+
+if [ "$rc" = 0 ] && [ "$CHECK" = 0 ]; then
+  echo
+  echo "git and gh now pick the account by folder:"
+  echo "  ~/Programming/Personal -> github.com ($PERSONAL_USER)"
+{{- if $workHost }}
+  echo "  ~/Programming/Work     -> {{ $workHost }}"
+{{- end }}
+fi
+exit "$rc"

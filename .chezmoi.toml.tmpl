@@ -1,20 +1,31 @@
-{{- /* Prefer: chezmoi init --no-tty  (or: dotfiles-init).
+{{- /* Prefer the installer (install.sh) or dotfiles-init; both use --no-tty.
      Raw TTY Bubble Tea prompts hide keystrokes in some terminals (e.g. Ghostty)
      and auto-submit on unique abbreviations (w→work) without Enter. */ -}}
 {{- $profileDefault := "personal" -}}
 {{- if eq .chezmoi.os "darwin" -}}{{- $profileDefault = "work" -}}{{- end -}}
-{{- $name := promptString "Git name" -}}
-{{- $email := promptString "Git email" -}}
-{{- $profile := promptChoice "Machine profile" (list "work" "personal") $profileDefault -}}
-{{- $ijDefault := "skip" -}}
-{{- if eq $profile "work" -}}{{- $ijDefault = "install" -}}{{- end -}}
-{{- $ij := promptChoice "IntelliJ IDEA keymap" (list "install" "skip") $ijDefault -}}
+{{- $profile := promptChoiceOnce . "profile" "Machine profile" (list "work" "personal") $profileDefault -}}
+{{- $name := promptStringOnce . "name" "Your name" "Sourodeep Chatterjee" -}}
+{{- $personalEmail := promptStringOnce . "personal_email" "Personal git email (~/Programming/Personal)" "sourodeep224@outlook.com" -}}
+{{- $githubUser := promptStringOnce . "github_user" "Personal GitHub username (github.com)" "sdc224" -}}
+{{- $workEmail := "" -}}
+{{- $workGithubHost := "" -}}
+{{- if eq $profile "work" -}}
+{{-   $workEmail = promptStringOnce . "work_email" "Work git email (~/Programming/Work)" "" -}}
+{{-   $workGithubHost = promptStringOnce . "work_github_host" "Work GitHub host (GitHub Enterprise)" "github.intuit.com" -}}
+{{- end -}}
+{{- $email := $personalEmail -}}
+{{- if and (eq $profile "work") $workEmail -}}{{- $email = $workEmail -}}{{- end -}}
 [data]
-    name = {{ $name | quote }}
-    email = {{ $email | quote }}
-    # Work Mac today, personal Fedora. Default follows the OS so re-provisioning
-    # is one Enter: work on darwin, personal elsewhere. Override at init time.
+    profile = {{ $profile | quote }}
     is_work = {{ eq $profile "work" }}
-    # IntelliJ keymap gate: defaults to install on work, skip on personal.
-    # Personal trials flip to install at `chezmoi init` (no manifest rewrite).
-    install_intellij = {{ eq $ij "install" }}
+    name = {{ $name | quote }}
+    # Default identity for repos outside ~/Programming/{Work,Personal}.
+    email = {{ $email | quote }}
+    # Per-folder identities (git includeIf): ~/Programming/Personal always
+    # commits as personal_email, ~/Programming/Work as work_email.
+    personal_email = {{ $personalEmail | quote }}
+    work_email = {{ $workEmail | quote }}
+    # GitHub accounts: github.com = personal (github_user), the enterprise
+    # host = work. Each is only usable in its own ~/Programming folder.
+    github_user = {{ $githubUser | quote }}
+    work_github_host = {{ $workGithubHost | quote }}

@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Must run on macOS's stock bash 3.2: no mapfile, guard empty arrays under set -u.
+# {{ include "dot_config/packages/shared.toml" | sha256sum }} {{ if .is_work }}{{ include "dot_config/packages/work.toml" | sha256sum }}{{ else }}{{ include "dot_config/packages/personal.toml" | sha256sum }}{{ end }}
+# Dispatcher: installs the package manifests for this machine on every apply.
+# Present packages are a fast no-op, so it self-heals: if Homebrew or a repo was
+# missing last time, the next `chezmoi apply` installs what was skipped.
+# Profile: is_work={{ .is_work }}, os={{ .chezmoi.os }}, arch={{ .chezmoi.arch }}.
+#
+# Every package gets a result line in ~/.local/state/dotfiles/report.tsv. A
+# failure never hides the rest: all packages are attempted, and the final
+# summary hook (run_after_99) lists each failure with its cause and fix.
+set -uo pipefail
+
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE/report.tsv"
+mkdir -p "$STATE"
+# The dispatcher owns the package rows; other hooks append their own.
+if [ -f "$REPORT" ]; then
+  awk -F'\t' '$2 !~ /^(brew|cask|dnf|flatpak|winget)$/' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+fi
+FAILED=0
+record() { # record <ok|failed|skipped|manual> <backend> <name> <detail>
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}" >>"$REPORT"
+  case "$1" in
+    ok) [ "${4:-}" = present ] || printf '  ✓ %s %s (%s)\n' "$2" "$3" "${4:-}" ;;
+    failed) FAILED=$((FAILED + 1)); printf '  ✗ %s %s: %s\n' "$2" "$3" "$4" >&2 ;;
+    *) printf '  - %s %s: %s\n' "$2" "$3" "$4" ;;
+  esac
+}
+# run <backend> <name> <cmd...>: run, capture the last error line as the cause.
+run() {
+  local backend="$1" name="$2" log
+  shift 2
+  log="$(mktemp)"
+  if "$@" >"$log" 2>&1; then
+    record ok "$backend" "$name" "installed"
+  else
+    local cause
+    cause="$(grep -iE 'error|fail|denied|not found|no available|refusing' "$log" | tail -1 | cut -c1-200)"
+    [ -n "$cause" ] || cause="$(tail -1 "$log" | cut -c1-200)"
+    record failed "$backend" "$name" "$cause"
+    sed 's/^/      /' "$log" | tail -15 >&2
+  fi
+  rm -f "$log"
+}
+
+OS="$(uname -s)"
+BREW_MODE="none"
+if [ "$OS" = "Darwin" ]; then
+  # Use the brew already on PATH (login shell, CI, test stubs) unless it is a
+  # leftover Intel /usr/local brew on Apple Silicon; else the native prefix,
+  # else the per-user ~/.homebrew.
+  if [ "$(sysctl -in hw.optional.arm64 2>/dev/null)" = "1" ]; then NATIVE=/opt/homebrew; else NATIVE=/usr/local; fi
+  CUR="$(command -v brew 2>/dev/null || true)"
+  if [ -z "$CUR" ] || { [ "$NATIVE" = /opt/homebrew ] && [ "$CUR" = /usr/local/bin/brew ]; }; then
+    for b in "$NATIVE/bin/brew" "$HOME/.homebrew/bin/brew"; do
+      if [ -x "$b" ]; then eval "$("$b" shellenv)"; break; fi
+    done
+  fi
+  if command -v brew >/dev/null 2>&1; then
+    case "$(command -v brew)" in "$HOME"/.homebrew/*) BREW_MODE=user ;; *) BREW_MODE=system ;; esac
+  fi
+fi
+
+SRC_DIR="${CHEZMOI_SOURCE_DIR:-$HOME/.local/share/chezmoi}/dot_config/packages"
+SHARED="$SRC_DIR/shared.toml"
+{{ if .is_work -}}
+OVERLAY="$SRC_DIR/work.toml"
+{{ else -}}
+OVERLAY="$SRC_DIR/personal.toml"
+{{ end -}}
+
+if ! python3 -c 'import tomllib' 2>/dev/null; then
+  py_root="$(mise where python@latest 2>/dev/null || true)"
+  [ -n "$py_root" ] && export PATH="$py_root/bin:$PATH"
+fi
+if ! python3 -c 'import tomllib' 2>/dev/null; then
+  echo "dispatcher: ✗ Python 3.11+ (tomllib) is required to read the manifests." >&2
+  echo "dispatcher:   → run: mise install python@latest && chezmoi apply" >&2
+  exit 1
+fi
+
+# "backend:name" lines for shared + overlay, de-duplicated, order kept.
+PLAN="$(python3 - "$SHARED" "$OVERLAY" <<'PY'
+import sys, tomllib
+seen = set()
+for path in sys.argv[1:]:
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        continue
+    for section, key in (("brew", "formulae"), ("cask", "casks"), ("dnf", "packages"),
+                         ("flatpak", "packages"), ("winget", "packages")):
+        for name in (data.get(section) or {}).get(key) or []:
+            if (section, name) not in seen:
+                seen.add((section, name))
+                print(f"{section}:{name}")
+PY
+)"
+list() { echo "$PLAN" | sed -n "s/^$1://p"; }
+
+# Homebrew only knows apps it installed itself. Apps from MDM, a DMG or an
+# older cask name are treated as present so brew never re-downloads them.
+cask_payload_exists() {
+  local app=""
+  case "$1" in
+    ghostty) app="Ghostty.app" ;;
+    visual-studio-code) app="Visual Studio Code.app" ;;
+    zed) app="Zed.app" ;;
+    grok-build-app) app="Grok Build.app"; [ -d "/Applications/Cursor.app" ] && return 0 ;;
+    antigravity) app="Antigravity.app" ;;
+    antigravity-ide) app="Antigravity IDE.app" ;;
+    grok-build) command -v grok >/dev/null 2>&1; return ;;
+    antigravity-cli) command -v agy >/dev/null 2>&1; return ;;
+    font-jetbrains-mono-nerd-font) compgen -G "$HOME/Library/Fonts/JetBrainsMono*Nerd*" >/dev/null; return ;;
+    font-meslo-lg-nerd-font) compgen -G "$HOME/Library/Fonts/MesloL*Nerd*" >/dev/null; return ;;
+    *) return 1 ;;
+  esac
+  [ -d "/Applications/$app" ] || [ -d "$HOME/Applications/$app" ]
+}
+
+echo "dispatcher: profile={{ if .is_work }}work{{ else }}personal{{ end }} os=$OS brew=$BREW_MODE"
+case "$OS" in
+  Darwin)
+    if [ "$BREW_MODE" = none ]; then
+      for f in $(list brew); do record manual brew "$f" "Homebrew unavailable (see bootstrap output)"; done
+      for c in $(list cask); do record manual cask "$c" "Homebrew unavailable: install the app manually or re-run install.sh"; done
+    else
+      INSTALLED_F="$(brew list --formula -1 2>/dev/null)"
+      INSTALLED_C="$(brew list --cask -1 2>/dev/null)"
+      for f in $(list brew); do
+        if grep -qx "$f" <<<"$INSTALLED_F"; then record ok brew "$f" "present"
+        elif [ "$BREW_MODE" = user ]; then record skipped brew "$f" "per-user Homebrew would build from source; install with admin Homebrew"
+        else run brew "$f" brew install --quiet "$f"; fi
+      done
+      CASK_ARGS=()
+      [ "$BREW_MODE" = user ] && CASK_ARGS=(--appdir="$HOME/Applications")
+      for c in $(list cask); do
+        if grep -qx "$c" <<<"$INSTALLED_C"; then record ok cask "$c" "present"
+        elif cask_payload_exists "$c"; then record ok cask "$c" "already installed outside Homebrew"
+        else run cask "$c" brew install --cask --quiet ${CASK_ARGS[@]+"${CASK_ARGS[@]}"} "$c"; fi
+      done
+    fi
+    ;;
+  Linux)
+    if command -v dnf >/dev/null 2>&1; then
+      DOCKER=() OTHER=()
+      for p in $(list dnf); do
+        case "$p" in
+          docker-ce | docker-ce-cli | containerd.io | docker-buildx-plugin | docker-compose-plugin) DOCKER+=("$p") ;;
+          *) OTHER+=("$p") ;;
+        esac
+      done
+      for p in "${OTHER[@]}"; do
+        if rpm -q "$p" >/dev/null 2>&1; then record ok dnf "$p" "present"
+        else run dnf "$p" sudo dnf install -y --disablerepo=fedora-cisco-openh264 "$p"; fi
+      done
+      DOCKER_MISSING=0
+      for p in "${DOCKER[@]}"; do rpm -q "$p" >/dev/null 2>&1 || DOCKER_MISSING=1; done
+      if [ "${#DOCKER[@]}" -gt 0 ]; then
+        if [ "$DOCKER_MISSING" = 1 ] && ! grep -qx docker-ce-stable <<<"$(dnf -q repolist --enabled 2>/dev/null | awk '{print $1}')"; then
+          sudo dnf install -y -q dnf-plugins-core >/dev/null 2>&1
+          sudo dnf config-manager addrepo --overwrite --from-repofile \
+            https://download.docker.com/linux/fedora/docker-ce.repo >/dev/null 2>&1 ||
+            record failed dnf docker-ce-repo "could not add download.docker.com repo"
+        fi
+        for p in "${DOCKER[@]}"; do
+          if rpm -q "$p" >/dev/null 2>&1; then record ok dnf "$p" "present"
+          else run dnf "$p" sudo dnf install -y "$p"; fi
+        done
+        if [ "$DOCKER_MISSING" = 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+          sudo systemctl enable --now docker.service >/dev/null 2>&1 || true
+          grep -qw docker <<<"$(id -nG)" || sudo usermod -aG docker "$(id -un)" 2>/dev/null || true
+        fi
+      fi
+    elif [ -n "$(list dnf)" ]; then
+      for p in $(list dnf); do record manual dnf "$p" "no dnf on this distro; install the equivalent package"; done
+    fi
+    if [ -n "$(list flatpak)" ]; then
+      if command -v flatpak >/dev/null 2>&1; then
+        flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1
+        for f in $(list flatpak); do
+          if flatpak info --user "$f" >/dev/null 2>&1 || flatpak info "$f" >/dev/null 2>&1; then record ok flatpak "$f" "present"
+          else run flatpak "$f" flatpak install --user -y --noninteractive flathub "$f"; fi
+        done
+      else
+        for f in $(list flatpak); do record manual flatpak "$f" "flatpak not installed"; done
+      fi
+    fi
+    ;;
+  MINGW* | MSYS* | CYGWIN*)
+    for w in $(list winget); do run winget "$w" winget install -e --silent --accept-package-agreements --id "$w"; done
+    ;;
+esac
+
+if [ "$FAILED" -gt 0 ]; then
+  echo "dispatcher: ✗ $FAILED package(s) failed; causes and fixes are in the summary at the end." >&2
+else
+  echo "dispatcher: ✓ all packages present"
+fi
+# Exit 0 so mise, configs and keymaps still converge; the summary reports failures.
+exit 0

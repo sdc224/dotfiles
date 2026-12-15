@@ -14,6 +14,29 @@ verify_profile() {
   assert_executable "$HOME/.local/bin/dotfiles-sync"
   assert_executable "$HOME/.local/bin/dotfiles-auto-update"
   assert_executable "$HOME/.local/bin/dotfiles-init"
+  assert_executable "$HOME/.local/bin/dotfiles-help"
+  assert_ok "dotfiles-help --short" bash -c '"$HOME/.local/bin/dotfiles-help" --short | grep -q .'
+
+  # Config written with the new data keys, and the per-folder git identity.
+  for key in profile name email personal_email work_email is_work; do
+    assert_ok "chezmoi data key $key" grep -Eq "^ *${key} = " "$HOME/.config/chezmoi/chezmoi.toml"
+  done
+  assert_file "$HOME/.config/git/personal.gitconfig"
+  assert_ok "git includeIf for ~/Programming/Personal" \
+    grep -q 'gitdir:~/Programming/Personal/' "$HOME/.gitconfig"
+
+  # Workspace layout (run_once_after_25-workspace)
+  assert_file "$HOME/Programming/Personal"
+  assert_file "$HOME/Programming/Playground"
+
+  # Zed (settings + keymap) and Ghostty
+  assert_file "$HOME/.config/zed/settings.json"
+  assert_file "$HOME/.config/zed/keymap.json"
+  assert_ok "ghostty config uses Dracula" grep -q '^theme = Dracula' "$HOME/.config/ghostty/config"
+
+  # mise owns the CLIs that used to be brew formulae
+  assert_version "tldr (mise tealdeer)" tldr --version
+  assert_version "protoc (mise)" protoc --version
 
   assert_version "git" git --version
   assert_version "zsh" zsh --version
@@ -23,6 +46,9 @@ verify_profile() {
   assert_version "starship (mise)" starship --version
   assert_version "gh (mise)" gh --version
   assert_version "chezmoi (mise or bootstrap)" chezmoi --version
+
+  # Hooks record results instead of failing the apply: nothing may have failed.
+  assert_report_no_failures
 
   # PATH / cd-style layout checks
   assert_file "$HOME/.local/share/chezmoi"
@@ -58,11 +84,12 @@ verify_profile() {
 }
 
 verify_linux_common() {
-  # IDE keybindings land under Linux XDG paths
+  # IDE keybindings land under Linux XDG paths (generated keybindings.linux.json)
   assert_file "$HOME/.config/Code/User/keybindings.json"
   assert_file "$HOME/.config/Cursor/User/keybindings.json"
+  assert_file "$HOME/.config/Antigravity IDE/User/keybindings.json"
 
-  # Skills / rules (Linux → Gemini / Antigravity)
+  # Skills / rules (Linux -> Gemini / Antigravity)
   assert_file "$HOME/.gemini/GEMINI.md"
 }
 
@@ -70,51 +97,58 @@ verify_macos_common() {
   local base="$HOME/Library/Application Support"
   assert_file "$base/Code/User/keybindings.json"
   assert_file "$base/Cursor/User/keybindings.json"
-  assert_file "$base/Windsurf/User/keybindings.json"
+  assert_file "$base/Antigravity IDE/User/keybindings.json"
+  # Removed apps get no keybindings folder.
+  assert_no_path "$base/Windsurf/User/keybindings.json"
 
   # macOS rules targets (Cursor .mdc + Claude)
   assert_file "$HOME/.cursor/rules"
   assert_file "$HOME/.claude/CLAUDE.md"
 
-  # Shared brew formulae (shared.toml) — real installs, not stubs
+  # Shared brew formulae (shared.toml): real installs, not stubs
   ensure_brew_on_path
   require_cmd brew
   assert_brew_formula git
   assert_brew_formula duti
-  assert_brew_formula tealdeer
-  assert_brew_formula docker
-  assert_brew_formula protobuf
+  # Moved to mise
+  assert_no_brew_formula tealdeer
+  assert_no_brew_formula docker
+  assert_no_brew_formula protobuf
+  assert_no_brew_formula awscli
 
-  # Shared casks
-  assert_brew_cask ghostty
-  assert_brew_cask visual-studio-code
-  assert_brew_cask cursor
-  assert_brew_cask font-jetbrains-mono-nerd-font
-  assert_brew_cask font-meslo-lg-nerd-font
-  assert_no_brew_cask windsurf
-  assert_no_brew_cask devin-desktop
+  # Shared casks. Brew may not own the app (MDM/DMG), so check the dispatcher
+  # report, which counts apps already installed outside Homebrew.
+  local cask
+  for cask in ghostty visual-studio-code zed grok-build-app grok-build \
+    antigravity antigravity-ide antigravity-cli \
+    font-jetbrains-mono-nerd-font font-meslo-lg-nerd-font; do
+    assert_report_ok cask "$cask"
+  done
+  # Not approved / renamed: never installed.
+  for cask in intellij-idea jetbrains-toolbox postman windsurf devin-desktop cursor; do
+    assert_no_brew_cask "$cask"
+  done
 }
 
 verify_linux_personal() {
-  # Personal Fedora overlay (dnf / flatpak) — see personal.toml
+  # Personal Fedora overlay (dnf) - see personal.toml
   assert_version "neovim" nvim --version
   assert_ok "distrobox package present" rpm -q distrobox
   assert_ok "docker-ce package present" rpm -q docker-ce
   assert_version "docker CLI" docker --version
 
-  # Ghostty via scottames/ghostty COPR repo drop (dispatcher; require binary)
+  # Ghostty via scottames/ghostty COPR repo drop (run_after_15-linux-apps)
   assert_ok "ghostty on PATH" bash -c 'command -v ghostty >/dev/null'
 
-  # Flatpak Postman — use `info` (not list|grep): with pipefail, grep -q closes
-  # the pipe early → SIGPIPE 141 and a silent smoke death.
-  if command -v flatpak &>/dev/null; then
-    assert_ok "flatpak Postman installed" flatpak info com.getpostman.Postman
-  else
-    fail "flatpak missing after personal apply"
+  # Personal has no flatpaks (Postman is not approved).
+  if command -v flatpak &>/dev/null && flatpak info com.getpostman.Postman &>/dev/null; then
+    fail "flatpak Postman should not be installed"
   fi
+  log "ok: no Postman flatpak"
 
   # Work-gated mise tool must be absent
   assert_missing "kubectl work-only" kubectl
+  assert_no_path "$HOME/Programming/Work"
 
   # Work agent rule must not be active
   if grep -q 'DXS' "$HOME/.gemini/GEMINI.md" 2>/dev/null; then
@@ -122,23 +156,13 @@ verify_linux_personal() {
   fi
   assert_ok "personal commits rule active" \
     grep -q 'No Jira key' "$HOME/.gemini/GEMINI.md"
-
-  # IntelliJ keymap is work / install_intellij only
-  if compgen -G "$HOME/.config/JetBrains/*/keymaps/DarculaCopy.xml" >/dev/null; then
-    fail "IntelliJ keymap present on personal profile"
-  fi
-  log "ok: IntelliJ keymap absent on personal"
 }
 
 verify_macos_personal() {
-  # personal.toml has empty [brew]/[cask] — work overlay must not leak
-  assert_no_brew_formula awscli
+  # personal.toml is empty: the work overlay must not leak
   assert_no_brew_formula mysql
-  assert_no_brew_cask intellij-idea
-  assert_no_brew_cask jetbrains-toolbox
-  assert_no_brew_cask postman
-
   assert_missing "kubectl work-only" kubectl
+  assert_no_path "$HOME/Programming/Work"
 
   assert_file "$HOME/.cursor/rules/personal-commits.mdc"
   if [ -e "$HOME/.cursor/rules/commit-pr-jira.mdc" ]; then
@@ -149,17 +173,15 @@ verify_macos_personal() {
   if grep -q 'DXS' "$HOME/.claude/CLAUDE.md" 2>/dev/null; then
     fail "personal CLAUDE.md still contains DXS/work rule markers"
   fi
-
-  if compgen -G "$HOME/Library/Application Support/JetBrains/*/keymaps/DarculaCopy.xml" >/dev/null; then
-    fail "IntelliJ keymap present on personal profile"
-  fi
-  log "ok: IntelliJ keymap absent on personal"
 }
 
 verify_linux_work() {
-  # Work overlay on Fedora has empty [dnf] — brew/cask apps are Mac-only.
+  # Work overlay on Fedora has empty [dnf] - brew/cask apps are Mac-only.
   # Smoke proves our Linux-visible work gates, not Intelligent Hub / MDM apps.
   assert_version "kubectl (work mise)" kubectl version --client
+  assert_file "$HOME/Programming/Work"
+  assert_ok "git includeIf for ~/Programming/Work" \
+    grep -q 'gitdir:~/Programming/Work/' "$HOME/.gitconfig"
 
   # Personal-only packages must not come from the work overlay merge
   if command -v nvim &>/dev/null; then
@@ -176,22 +198,17 @@ verify_linux_work() {
   log "ok: docker-ce absent on work"
 
   assert_ok "work DXS rule active" grep -q 'DXS' "$HOME/.gemini/GEMINI.md"
-
-  # Keymap copies into an existing JetBrains product dir (pre-seeded in run.sh).
-  if ! find "$HOME/.config/JetBrains" -name 'DarculaCopy.xml' -print -quit 2>/dev/null | grep -q .; then
-    fail "IntelliJ DarculaCopy.xml not deployed on work profile"
-  fi
-  log "ok: IntelliJ keymap deployed"
 }
 
 verify_macos_work() {
   assert_version "kubectl (work mise)" kubectl version --client
+  assert_version "aws (work mise)" aws --version
+  assert_file "$HOME/Programming/Work"
+  assert_ok "git includeIf for ~/Programming/Work" \
+    grep -q 'gitdir:~/Programming/Work/' "$HOME/.gitconfig"
 
-  assert_brew_formula awscli
+  # Work has one formula (mysql) and no casks of its own.
   assert_brew_formula mysql
-  assert_brew_cask jetbrains-toolbox
-  assert_brew_cask postman
-  assert_no_brew_cask intellij-idea
 
   assert_file "$HOME/.cursor/rules/commit-pr-jira.mdc"
   if [ -e "$HOME/.cursor/rules/personal-commits.mdc" ]; then
@@ -199,10 +216,4 @@ verify_macos_work() {
   fi
   assert_ok "work DXS rule active" grep -q 'DXS' "$HOME/.cursor/rules/commit-pr-jira.mdc"
   assert_ok "work DXS block in CLAUDE.md" grep -q 'DXS' "$HOME/.claude/CLAUDE.md"
-
-  # Keymap copies into pre-seeded JetBrains product dir under Application Support.
-  if ! find "$HOME/Library/Application Support/JetBrains" -name 'DarculaCopy.xml' -print -quit 2>/dev/null | grep -q .; then
-    fail "IntelliJ DarculaCopy.xml not deployed on work profile"
-  fi
-  log "ok: IntelliJ keymap deployed"
 }

@@ -1,0 +1,12 @@
+# Podman on macOS, managed by dotfiles (edit the repo, not this file).
+# The VM helpers come from mise instead of Homebrew, so `podman machine`
+# needs no admin. mise keeps each tool's `latest` link current on upgrade.
+[engine]
+helper_binaries_dir = [
+  "{{ .chezmoi.homeDir }}/.local/share/mise/installs/github-containers-gvisor-tap-vsock/latest",
+  "{{ .chezmoi.homeDir }}/.local/share/mise/installs/github-crc-org-vfkit/latest",
+]
+
+[machine]
+# Apple's Hypervisor framework (via vfkit): native arm64, no QEMU.
+provider = "applehv"

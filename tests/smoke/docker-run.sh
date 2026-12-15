@@ -17,6 +17,7 @@ IMG="${SMOKE_IMAGE:-fedora:latest}"
 
 docker run --rm --privileged \
   -e PROFILE="$PROFILE" \
+  -e DOTFILES_ALLOW_ROOT=1 \
   -e HOME=/root \
   -v "$ROOT:/dotfiles:ro" \
   -w /dotfiles \

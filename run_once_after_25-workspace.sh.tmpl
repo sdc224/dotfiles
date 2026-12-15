@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Workspace layout + zoxide seeds. Runs once per machine; safe to re-run.
+#   ~/Programming/Personal   personal repos (git identity: {{ .personal_email }})
+{{- if .is_work }}
+#   ~/Programming/Work       work repos     (git identity: {{ .work_email }})
+{{- end }}
+set -euo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+ROOT="$HOME/Programming"
+DIRS=("$ROOT" "$ROOT/Personal" "$ROOT/Playground")
+{{ if .is_work -}}
+DIRS+=("$ROOT/Work")
+{{ end -}}
+for d in "${DIRS[@]}"; do
+  mkdir -p "$d"
+done
+echo "workspace: ✓ ${DIRS[*]/#$HOME/~}"
+# Seed zoxide so `cd work` / `cd personal` jump there from day one.
+if command -v zoxide >/dev/null 2>&1; then
+  for d in "${DIRS[@]}"; do zoxide add "$d"; done
+  echo "workspace: ✓ zoxide seeded"
+fi

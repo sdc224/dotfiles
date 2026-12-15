@@ -1,11 +1,15 @@
 README.md
-cli_tools_guide.md
 .DS_Store
 .gitignore
 renovate.json
 .env.example
 
 # Repo-only content: never deployed to $HOME.
+install.sh
+tools/
+.chezmoiremove
+# Generated keymap source; deployed through dot_config/zed/keymap.json.tmpl.
+.config/zed/keymap.macos.json
 docs/
 .github/
 bin/
@@ -21,6 +25,12 @@ Library/
 {{ end }}
 {{ if ne .chezmoi.os "linux" }}
 dot_config/systemd/
+{{ end }}
+
+# Podman machine config: Apple Silicon Macs only (Linux runs Docker Engine).
+{{ if not (and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64")) }}
+.config/containers/
+.local/bin/dotfiles-containers
 {{ end }}
 
 # IDE-specific config files that Chezmoi should not manage

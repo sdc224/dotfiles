@@ -1,0 +1,138 @@
+{{ if eq .chezmoi.os "linux" -}}
+#!/usr/bin/env bash
+# Linux GUI apps and vendor CLIs that have no Fedora/Debian package, from each
+# vendor's official channel. Runs on every apply; present apps are a no-op.
+# manifest hash: {{ include "dot_config/packages/shared.toml" | sha256sum }}
+set -uo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE/report.tsv"
+mkdir -p "$STATE" "$HOME/.local/bin" "$HOME/.local/opt" "$HOME/.local/share/applications"
+if [ -f "$REPORT" ]; then
+  awk -F'\t' '$2 != "app"' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+fi
+record() {
+  printf '%s\t%s\t%s\t%s\n' "$1" app "$2" "${3:-}" >>"$REPORT"
+  case "$1" in
+    ok) [ "${3:-}" = present ] || echo "  ✓ app $2 (${3:-})" ;;
+    failed) echo "  ✗ app $2: $3" >&2 ;;
+    *) echo "  - app $2: $3" ;;
+  esac
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+case "$(uname -m)" in aarch64 | arm64) ARCH=arm64 ;; *) ARCH=x64 ;; esac
+# shellcheck source=/dev/null
+. /etc/os-release
+PKG=none
+have dnf && PKG=dnf
+[ "$PKG" = none ] && have apt-get && PKG=apt
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# attempt <name> <present-check> <installer>: run installer only when missing.
+attempt() {
+  local name="$1" check="$2" fn="$3" log="$TMP/$1.log"
+  if eval "$check" >/dev/null 2>&1; then record ok "$name" present; return; fi
+  if "$fn" >"$log" 2>&1 && eval "$check" >/dev/null 2>&1; then
+    record ok "$name" installed
+  else
+    local cause
+    cause="$(grep -iE 'error|fail|denied|not found|unable' "$log" | tail -1 | cut -c1-200)"
+    [ -n "$cause" ] || cause="$(tail -1 "$log" | cut -c1-200)"
+    record failed "$name" "${cause:-installer exited without installing}"
+    sed 's/^/      /' "$log" | tail -10 >&2
+  fi
+}
+
+install_ghostty() {
+  case "$PKG" in
+    dnf)
+      local repo="/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:scottames:ghostty.repo"
+      [ -f "$repo" ] || curl -fsSL "https://copr.fedorainfracloud.org/coprs/scottames/ghostty/repo/fedora-${VERSION_ID}/scottames-ghostty-fedora-${VERSION_ID}.repo" | sudo tee "$repo" >/dev/null
+      sudo dnf install -y --disablerepo=fedora-cisco-openh264 --setopt=install_weak_deps=False ghostty ;;
+    apt) sudo apt-get install -y ghostty ;;
+    *) echo "error: no supported package manager for ghostty (see ghostty.org/docs/install/binary)"; return 1 ;;
+  esac
+}
+
+install_vscode() {
+  case "$PKG" in
+    dnf)
+      sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc
+      printf '[code]\nname=Visual Studio Code\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\nenabled=1\nautorefresh=1\ntype=rpm-md\ngpgcheck=1\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc\n' |
+        sudo tee /etc/yum.repos.d/vscode.repo >/dev/null
+      sudo dnf install -y code ;;
+    apt)
+      curl -fsSL -o "$TMP/code.deb" "https://update.code.visualstudio.com/latest/linux-deb-${ARCH}/stable"
+      sudo apt-get install -y "$TMP/code.deb" ;;
+    *) return 1 ;;
+  esac
+}
+
+install_zed() { curl -fsSL https://zed.dev/install.sh | sh; }
+
+# Grok Build desktop is the renamed Cursor: same update server, package `cursor`.
+install_grok_build_app() {
+  case "$PKG" in
+    dnf)
+      curl -fsSL -o "$TMP/grok-build.rpm" "https://api2.cursor.sh/updates/download/golden/linux-${ARCH}-rpm/cursor/latest"
+      sudo dnf install -y "$TMP/grok-build.rpm" ;;
+    apt)
+      curl -fsSL -o "$TMP/grok-build.deb" "https://api2.cursor.sh/updates/download/golden/linux-${ARCH}-deb/cursor/latest"
+      sudo apt-get install -y "$TMP/grok-build.deb" ;;
+    *) return 1 ;;
+  esac
+}
+
+install_grok_build_cli() { curl -fsSL https://x.ai/cli/unified/install.sh | bash; }
+install_antigravity_cli() { curl -fsSL https://antigravity.google/cli/install.sh | bash; }
+
+# Antigravity 2.x ships Linux tarballs only (Google's apt/rpm repos are 1.x
+# legacy). Resolve the current URL from the official download page.
+install_antigravity_tarball() { # <dir> <tarball file name> <launcher name> <desktop name>
+  local dir="$1" file="$2" launcher="$3" title="$4" url bin
+  local plat=linux-x64
+  [ "$ARCH" = arm64 ] && plat=linux-arm
+  url="$(curl -fsSL https://antigravity.google/download/linux | grep -oE "https://[^\"' ]+/${plat}/${file// /%20}" | head -1)"
+  [ -n "$url" ] || { echo "error: no ${file} link on antigravity.google/download/linux"; return 1; }
+  curl -fsSL -o "$TMP/ag.tar.gz" "$url"
+  rm -rf "$HOME/.local/opt/$dir.new" && mkdir -p "$HOME/.local/opt/$dir.new"
+  tar -xzf "$TMP/ag.tar.gz" -C "$HOME/.local/opt/$dir.new" --strip-components=1
+  rm -rf "$HOME/.local/opt/$dir" && mv "$HOME/.local/opt/$dir.new" "$HOME/.local/opt/$dir"
+  bin="$(find "$HOME/.local/opt/$dir" -maxdepth 2 -type f -perm -u+x -iname 'antigravity*' ! -name '*.so*' | head -1)"
+  [ -n "$bin" ] || { echo "error: no Antigravity executable inside $url"; return 1; }
+  ln -sf "$bin" "$HOME/.local/bin/$launcher"
+  printf '[Desktop Entry]\nName=%s\nExec=%s %%F\nType=Application\nCategories=Development;IDE;\nTerminal=false\nIcon=%s\n' \
+    "$title" "$bin" "$(find "$HOME/.local/opt/$dir" -name '*.png' | sort | tail -1)" >"$HOME/.local/share/applications/$launcher.desktop"
+}
+install_antigravity() { install_antigravity_tarball antigravity Antigravity.tar.gz antigravity "Antigravity"; }
+install_antigravity_ide() { install_antigravity_tarball antigravity-ide "Antigravity IDE.tar.gz" antigravity-ide "Antigravity IDE"; }
+
+APPS="$(python3 - "${CHEZMOI_SOURCE_DIR:-$HOME/.local/share/chezmoi}/dot_config/packages" {{ if .is_work }}work{{ else }}personal{{ end }} <<'PY'
+import sys, tomllib, pathlib
+d = pathlib.Path(sys.argv[1]); seen = []
+for f in ("shared.toml", sys.argv[2] + ".toml"):
+    p = d / f
+    if p.exists():
+        for a in (tomllib.loads(p.read_text()).get("linux_apps") or {}).get("apps") or []:
+            if a not in seen: seen.append(a)
+print("\n".join(seen))
+PY
+)"
+
+echo "linux-apps: $PRETTY_NAME ($ARCH)"
+for app in $APPS; do
+  case "$app" in
+    ghostty) attempt ghostty "have ghostty" install_ghostty ;;
+    vscode) attempt vscode "have code" install_vscode ;;
+    zed) attempt zed "have zed" install_zed ;;
+    grok-build-app) attempt grok-build-app "have cursor || rpm -q cursor || dpkg -s cursor" install_grok_build_app ;;
+    grok-build) attempt grok-build "have grok || [ -x \"\$HOME/.grok/bin/grok\" ]" install_grok_build_cli ;;
+    antigravity) attempt antigravity "[ -x \"\$HOME/.local/bin/antigravity\" ]" install_antigravity ;;
+    antigravity-ide) attempt antigravity-ide "[ -x \"\$HOME/.local/bin/antigravity-ide\" ]" install_antigravity_ide ;;
+    antigravity-cli) attempt antigravity-cli "have agy" install_antigravity_cli ;;
+    *) record failed "$app" "no installer named '$app' in run_after_15-linux-apps" ;;
+  esac
+done
+exit 0
+{{ end -}}

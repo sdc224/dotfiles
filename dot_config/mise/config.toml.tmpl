@@ -1,42 +1,104 @@
+# mise owns every runtime and CLI tool: prebuilt binaries (aqua/github
+# backends), per-user under ~/.local/share/mise, no admin, identical versions on
+# macOS and Linux, parallel installs. Never duplicate these in package manifests.
+# Run `dotfiles-help` for what each tool does.
+
 [tools]
-java = "latest"
-rust = "latest"
-node = "latest"
+# --- Runtimes -------------------------------------------------------------
+node = "lts"
+bun = "latest"
+pnpm = "latest"
 python = "latest"
-starship = "latest"
-usage = "latest"
 uv = "latest"
+go = "latest"
+rust = "latest"
+java = "latest"         # OpenJDK builds; pin a vendor/LTS per project with .mise.toml
 dart = "latest"
 
-# CLI tools
+# --- Shell, prompt, navigation --------------------------------------------
+starship = "latest"     # prompt
+atuin = "latest"        # synced, searchable shell history (Ctrl+R)
+zoxide = "latest"       # smarter cd: `z proj`, `zi` interactive
+fzf = "latest"          # fuzzy finder (Ctrl+T files, Alt+C dirs)
+television = "latest"   # `tv`: fast fuzzy finder with channels (files, git, env)
+carapace = "latest"     # completions for 1000+ CLIs
+usage = "latest"        # mise completion specs
 chezmoi = "latest"
-ripgrep = "latest"
-bat = "latest"
-fd = "latest"
-eza = "latest"
-delta = "latest"
-dust = "latest"
-duf = "latest"
-fzf = "latest"
-zoxide = "latest"
-lazygit = "latest"
-lazydocker = "latest"
-gping = "latest"
-bottom = "latest"
-atuin = "latest"
-# Version managers / cross-platform CLIs: if mise can install it, it lives HERE.
-# Never duplicate these in generic package manifests (see docs/DECISION.md).
-# Existing system copies are left alone; remove them manually when desired.
+
+# --- Files, search, viewing -----------------------------------------------
+ripgrep = "latest"      # rg: grep replacement
+fd = "latest"           # find replacement
+bat = "latest"          # cat with syntax highlighting
+eza = "latest"          # ls replacement (icons, git status)
+yazi = "latest"         # terminal file manager (`y`)
+dust = "latest"         # du replacement
+duf = "latest"          # df replacement
+glow = "latest"         # render Markdown in the terminal
+hexyl = "latest"        # hex viewer
+"github:ouch-org/ouch" = "latest"  # (de)compress any archive: `ouch d file.zip`
+sd = "latest"           # sed replacement: sd 'from' 'to' file
+
+# --- Git ------------------------------------------------------------------
 gh = "latest"
-{{ if .is_work -}}
-kubectl = "latest"      # WORK ONLY: not installed on personal machines
+lazygit = "latest"
+delta = "latest"        # side-by-side diffs (git pager)
+difftastic = "latest"   # structural, syntax-aware diffs: `difft`
+
+# --- Data, HTTP, dev workflow ---------------------------------------------
+jq = "latest"
+yq = "latest"
+xh = "latest"           # httpie-style HTTP client
+hyperfine = "latest"    # benchmarking
+just = "latest"         # task runner (justfile)
+watchexec = "latest"    # rerun a command on file change
+"github:boyter/scc" = "latest"  # code line counter (fast tokei/cloc)
+ast-grep = "latest"     # structural search/replace: `sg`
+shellcheck = "latest"
+shfmt = "latest"
+tealdeer = "latest"     # `tldr <cmd>`: practical examples
+gum = "latest"          # pretty prompts for shell scripts
+
+# --- System, network, containers ------------------------------------------
+bottom = "latest"       # `btm`: top/htop replacement
+"github:dalance/procs" = "latest"  # ps replacement
+fastfetch = "latest"    # system summary
+gping = "latest"        # ping with a graph
+doggo = "latest"        # DNS client (dig replacement)
+zellij = "latest"       # terminal multiplexer for SSH sessions
+lazydocker = "latest"
+{{ if eq .chezmoi.os "darwin" -}}
+docker-cli = "latest"   # Fedora gets docker-ce-cli from Docker's repo
 {{ end -}}
-gum = "latest"
-yazi = "latest"
-"cargo:procs" = "latest"
-"cargo:tokei" = "latest"
+{{ if and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64") -}}
+# Containers on macOS: Podman (approved; Docker Desktop is not, Rancher was
+# unstable). All from mise, so no admin and no Homebrew. Wired up by
+# `dotfiles-containers setup` (machine, CA, docker context, compose plugin).
+podman = "latest"       # engine + `podman machine` (Apple Hypervisor VM)
+"github:containers/gvisor-tap-vsock" = "latest"  # gvproxy: VM networking helper
+"github:crc-org/vfkit" = "latest"                # vfkit: runs the VM
+docker-compose = "latest"  # `docker compose` plugin and `podman compose`
+# docker login keeps secrets in the macOS keychain (credsStore = osxkeychain).
+"github:docker/docker-credential-helpers" = { version = "latest", matching = "osxkeychain", bin = "docker-credential-osxkeychain" }
+{{ end -}}
+protoc = "latest"
+{{ if .is_work -}}
+
+# --- Work only -------------------------------------------------------------
+kubectl = "latest"
+k9s = "latest"
+kubectx = "latest"
+stern = "latest"
+helm = "latest"
+awscli = "latest"
+{{ end -}}
 
 [settings]
-idiomatic_version_file_enable_tools = ["node"]
+idiomatic_version_file_enable_tools = ["node", "python"]
+# Download prebuilt binaries in parallel; never compile from source silently.
+jobs = 8
+experimental = true
+# mise >= 2026.12.7 skips releases younger than a day (supply-chain guard).
+# core:go publishes no release date, so exclude only it (no WARN, guard kept).
+minimum_release_age_excludes = ["go"]
 python.github_attestations = false
 github_attestations = false

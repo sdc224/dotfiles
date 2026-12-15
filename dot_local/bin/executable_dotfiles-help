@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# dotfiles-help: what this terminal can do. `--short` prints the quick card.
+set -euo pipefail
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  B=$'\033[1m' D=$'\033[2m' C=$'\033[36m' G=$'\033[32m' N=$'\033[0m'
+else
+  B='' D='' C='' G='' N=''
+fi
+h() { printf '\n%s%s%s\n' "$B$C" "$1" "$N"; }
+# installed <spec>: "a|b" = any of; "app:Name" = macOS app bundle; else a command.
+installed() {
+  local alt
+  IFS='|' read -ra alts <<<"$1"
+  for alt in "${alts[@]}"; do
+    case "$alt" in
+      app:*) [ -d "/Applications/${alt#app:}.app" ] || [ -d "$HOME/Applications/${alt#app:}.app" ] && return 0 ;;
+      *) command -v "$alt" >/dev/null 2>&1 && return 0 ;;
+    esac
+  done
+  return 1
+}
+row() { # row <command> <description>; dim when the tool is not installed
+  local bin="${3:-${1%% *}}"
+  if installed "$bin"; then
+    printf '  %s%-24s%s %s\n' "$G" "$1" "$N" "$2"
+  else
+    printf '  %s%-24s %s (not installed)%s\n' "$D" "$1" "$2" "$N"
+  fi
+}
+
+short() {
+  printf '%sYour terminal is ready.%s Highlights:\n' "$B" "$N"
+  printf '  %-18s %s\n' "cd <part>" "jump to any visited folder (zoxide); cdi = interactive" \
+    "proj" "fuzzy-pick a repo under ~/Programming" \
+    "gclone <url>" "clone into Work/ or Personal/ with the right git identity" \
+    "Ctrl+R" "search shell history (atuin)" \
+    "Ctrl+T / Alt+C" "fuzzy-find files / directories" \
+    "y" "file manager (yazi)" \
+    "lg" "git UI (lazygit)" \
+    "tldr <cmd>" "practical examples for any command"
+  printf 'Full list: %sdotfiles-help%s   Health check: %sdotfiles-doctor%s\n' "$B" "$N" "$B" "$N"
+}
+
+[ "${1:-}" = "--short" ] && { short; exit 0; }
+
+printf '%sdotfiles: what you can do in this terminal%s\n' "$B" "$N"
+
+h "Navigate"
+row "cd <part-of-name>" "jump to the best-ranked folder (zoxide replaces cd)" zoxide
+row "cdi" "interactive folder picker" zoxide
+row "cd ~work / ~personal" "named dirs for ~/Programming/Work and Personal" zsh
+row "cdw / cdp / cdprog" "same, as aliases" zsh
+row "proj [query]" "fuzzy-pick a repo under ~/Programming and cd there" fzf
+row "y" "yazi file manager; quitting cds you to where you were" yazi
+row "Alt+C" "fuzzy cd into a subdirectory" fzf
+
+h "Find and view"
+row "rg <pattern>" "ripgrep: search file contents (respects .gitignore)"
+row "fd <name>" "find files by name"
+row "Ctrl+T" "fuzzy-insert a file path" fzf
+row "tv" "television: fuzzy finder for files, text, git, env" tv
+row "cat <file>" "bat: syntax-highlighted viewer" bat
+row "ls / ll / lt" "eza: icons, git status, tree" eza
+row "glow <file.md>" "render Markdown"
+row "hexyl <file>" "hex viewer"
+row "ouch d <archive>" "extract any archive (ouch c to compress)" ouch
+
+h "History and help"
+row "Ctrl+R" "atuin: full-text history search across sessions" atuin
+row "tldr <cmd> / help <cmd>" "practical examples" tldr
+row "Ctrl+Z" "toggle a suspended job (fancy-ctrl-z)" zsh
+
+h "Git"
+row "lg" "lazygit: full git UI" lazygit
+row "gst / gm / gdiff" "status / commit -m / diff (delta side-by-side)" git
+row "gdt" "structural diff with difftastic" difft
+row "gh" "GitHub CLI (PRs, issues, actions)"
+row "gclone <url>" "clone into Work/ or Personal/ (right identity)" git
+
+h "Develop"
+row "mise use node@lts" "pin a runtime for this project (.mise.toml)" mise
+row "mise ls / mise upgrade" "list / upgrade every tool and runtime" mise
+row "just" "run project tasks from a justfile"
+row "watchexec -- <cmd>" "re-run a command when files change"
+row "xh / http" "HTTP client: xh POST :8080/api name=x" xh
+row "jq / yq" "query JSON / YAML" jq
+row "hyperfine '<cmd>'" "benchmark commands" hyperfine
+row "sg" "ast-grep: structural search and replace" sg
+row "scc" "count lines of code" scc
+row "uv / bun / pnpm" "fast Python / JS package managers" uv
+
+h "System"
+row "btm" "bottom: system monitor (top/htop)"
+row "ps" "procs: modern ps" procs
+row "du / df" "dust / duf" dust
+row "gping <host>" "ping with a live graph"
+row "doggo <domain>" "DNS lookup (dig replacement)"
+row "ld" "lazydocker: containers UI" lazydocker
+row "zellij" "terminal multiplexer for SSH sessions"
+row "sysinfo" "fastfetch system summary" fastfetch
+
+h "Containers (Podman; docker CLI works unchanged)"
+row "docker run / compose up" "docker CLI and compose talk to the Podman VM" docker
+row "podman machine start" "start the VM after a reboot (or use Podman Desktop)" podman
+row "dotfiles-containers check" "VM, CA, docker context and plugins, with fixes" dotfiles-containers
+row "dotfiles-containers setup" "create or repair all of the above" dotfiles-containers
+row "Podman Desktop" "GUI: containers, images, volumes, Kubernetes (kind)" "app:Podman Desktop|podman-desktop"
+
+h "Editors (same Windows-style keys everywhere)"
+row "code ." "VS Code" code
+row "zd ." "Zed (VS Code theme, Material icons)" zed
+row "gb ." "Grok Build desktop" "app:Grok Build|cursor"
+row "grok" "Grok Build terminal agent"
+row "ag / agi" "Antigravity 2.0 / Antigravity IDE" "app:Antigravity|antigravity"
+row "agy" "Antigravity CLI agent"
+
+h "Ghostty keys (Windows Terminal layout)"
+printf '  %-24s %s\n' "Ctrl+C / Ctrl+V" "copy (only with a selection, else interrupt) / paste" \
+  "Ctrl+Shift+T / W" "new tab / close pane or tab" \
+  "Alt+Shift+= / -" "split right / split down" \
+  "Ctrl+Alt+Arrows" "move between panes (add Shift to resize)" \
+  "Shift+Enter" "new line in the command without running it" \
+  "Ctrl+Shift+Z" "zoom the current pane" \
+  "Ctrl+Shift+F" "search scrollback" \
+  "Ctrl+Shift+P" "command palette"
+
+h "Dotfiles"
+row "dotfiles-doctor" "health check; fixes safe issues" dotfiles-doctor
+row "dotfiles-gh-login" "log gh in: github.com (personal) + work host" gh
+row "dotfiles-sync" "drift: repo vs machine, with the fix for each item" dotfiles-sync
+row "dotfiles-sync --fix" "repo wins (apply + install missing)" dotfiles-sync
+row "dotfiles-sync --adopt" "machine wins (record hand installs)" dotfiles-sync
+row "chezmoi update" "pull the repo and re-apply" chezmoi
+row "dotfiles-init" "change profile / git identities" dotfiles-init
+row "reload" "restart the shell" zsh
+echo
+printf 'How to use each tool and why: %s/docs/TOOLS.md\n' "$(chezmoi source-path 2>/dev/null || echo ~/.local/share/chezmoi)"
+echo

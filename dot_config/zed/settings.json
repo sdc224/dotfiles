@@ -1,0 +1,50 @@
+// Zed, set up to look and behave like this repo's VS Code:
+// Dark+ theme, Material Icon Theme, VS Code keymap (Windows-style Ctrl keys on
+// macOS via keymap.json), VS Code panel layout, format on save.
+// Managed by chezmoi: change it in the repo (dot_config/zed/settings.json).
+{
+  "base_keymap": "VSCode",
+  "auto_install_extensions": {
+    "vscode-dark-plus": true,
+    "vscode-dark-modern": true,
+    "material-icon-theme": true,
+    "html": true,
+    "toml": true,
+    "dockerfile": true
+  },
+  "theme": {
+    "mode": "dark",
+    "dark": "VScode Dark Plus",
+    "light": "One Light"
+  },
+  "icon_theme": "Material Icon Theme",
+
+  "buffer_font_family": "JetBrainsMono Nerd Font",
+  "buffer_font_size": 14,
+  "buffer_line_height": "comfortable",
+  "ui_font_size": 14,
+
+  // VS Code layout: explorer/source control left, AI chat right, terminal bottom.
+  "project_panel": { "dock": "left", "file_icons": true, "git_status": true },
+  "git_panel": { "dock": "left" },
+  "outline_panel": { "dock": "left" },
+  "collaboration_panel": { "dock": "left" },
+  "agent": { "dock": "right" },
+  "terminal": {
+    "dock": "bottom",
+    "font_family": "JetBrainsMono Nerd Font",
+    "font_size": 13,
+    "copy_on_select": false,
+    "option_as_meta": true
+  },
+  "tabs": { "file_icons": true, "git_status": true, "show_diagnostics": "errors" },
+  "minimap": { "show": "always" },
+  "indent_guides": { "enabled": true, "coloring": "indent_aware" },
+  "title_bar": { "show_menus": true, "show_onboarding_banner": false },
+
+  "format_on_save": "on",
+  "autosave": "off",
+  "restore_on_startup": "last_session",
+  "show_whitespaces": "selection",
+  "telemetry": { "diagnostics": false, "metrics": false }
+}

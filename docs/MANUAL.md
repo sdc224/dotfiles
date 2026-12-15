@@ -8,10 +8,13 @@ This file lists what cannot be automated and must be installed by hand.
 
 1. Enroll the Mac and install **Intelligent Hub / Company Portal** first.
 2. From Company Portal, install everything in [MDM.md](MDM.md):
-   Slack, Zoom, Rancher Desktop, Beyond Identity, PingID, Zscaler,
+   Slack, Zoom, Beyond Identity, PingID, Zscaler,
    Falcon, CyberArk EPM, DisplayLink, EON, UNIXi Security.
 3. Sign into Slack (work workspace) and Zoom (work SSO).
-4. Start Rancher Desktop once so the `docker` CLI from brew has a daemon.
+4. Containers need nothing from the portal: `chezmoi apply` installs Podman
+   (CLI + VM helpers via mise, Podman Desktop via cask), creates the VM, trusts
+   the Zscaler root CA inside it and points `docker` at it. Rancher Desktop and
+   Docker Desktop are not used. Check any time: `dotfiles-containers check`.
 5. Bootstrap the repo (choose Machine profile `work`): `sh -c "$(curl -fsLS get.chezmoi.io)" -- init --apply --no-tty -v https://github.com/sdc224/dotfiles.git`
    This installs Chezmoi first; its first hook installs Homebrew if needed.
 6. Verify: `~/.local/bin/dotfiles-sync --check` should report clean; anything
@@ -49,11 +52,12 @@ This file lists what cannot be automated and must be installed by hand.
 
 Yes: each weekly `dotfiles-auto-update` run ends with `dotfiles-sync --check`.
 When drift is found it is logged, flagged in the status file, and named in
-the toast. It opens a PR by itself only when every guard passes: the repo
-checkout has committable changes, `gh` is authed, no sync PR is already open,
-and `DOTFILES_SYNC_AUTO_PR` is not `0`. Machine-side-only drift (e.g. a
-hand-brewed package with no repo change) never auto-PRs — it just notifies,
-and you run `dotfiles-sync` by hand after editing the manifests.
+the toast. When the drift includes hand-installed packages it runs
+`dotfiles-sync --pr`: those packages are written into the profile TOML and
+only those files are committed to a `sync/<host>-<time>` branch and opened as
+a PR. Guards: `gh auth status` passes, no sync PR is already open, and
+`DOTFILES_SYNC_AUTO_PR` is not `0`. Other drift (edited files, missing
+packages) only notifies: run `dotfiles-sync` to see each item and its fix.
 
 ## zsh files and pollution
 
@@ -93,9 +97,11 @@ the manifest hashes are embedded in them.
   work-gated like kubectl (see below).
 
 Hand-installed first (also seamless): install it however you like, then run
-`dotfiles-sync`. It reports EXTRA-BREW (Mac) / EXTRA-FLATPAK (Fedora) /
-`chezmoi status` drift and opens a PR recording the change. Merge it and
-every machine converges; ignore it and the next apply keeps flagging it.
+`dotfiles-sync --adopt` (writes it into the profile TOML) or `--pr` (also
+opens a PR with just that change). Merge it and every machine converges;
+ignore it and every `dotfiles-sync` keeps listing it with its uninstall
+command. mise tools are listed with the exact line to add to
+`dot_config/mise/config.toml.tmpl` (a template, so not edited automatically).
 
 Worked example — kubectl on personal Fedora: kubectl is mise-owned and
 work-gated, so `chezmoi apply` on Fedora will never install it. Two paths:

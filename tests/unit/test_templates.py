@@ -12,27 +12,47 @@ def read(path: str) -> str:
 
 
 class ChezmoiConfigTest(unittest.TestCase):
-    def test_prompts_for_name_email(self) -> None:
+    def test_prompts_for_name_and_emails(self) -> None:
         text = read(".chezmoi.toml.tmpl")
-        self.assertIn("promptString", text)
-        self.assertIn("Git name", text)
-        self.assertIn("Git email", text)
+        self.assertIn("promptStringOnce", text)
+        self.assertIn('"Your name"', text)
+        self.assertIn("Sourodeep Chatterjee", text)
+        self.assertIn("Personal git email (~/Programming/Personal)", text)
+        self.assertIn("sourodeep224@outlook.com", text)
+        self.assertIn("Work git email (~/Programming/Work)", text)
+
+    def test_work_email_prompt_only_on_work(self) -> None:
+        text = read(".chezmoi.toml.tmpl")
+        gate = text.index('if eq $profile "work"')
+        self.assertGreater(text.index("Work git email"), gate)
+        self.assertLess(text.index("Work git email"), text.index("{{- end -}}", gate))
+
+    def test_data_keys(self) -> None:
+        text = read(".chezmoi.toml.tmpl")
+        for key in (
+            "profile",
+            "is_work",
+            "name",
+            "email",
+            "personal_email",
+            "work_email",
+        ):
+            self.assertRegex(text, rf"(?m)^\s*{key} = ", key)
 
     def test_profile_uses_prompt_choice_not_bool(self) -> None:
         text = read(".chezmoi.toml.tmpl")
-        self.assertIn("promptChoice", text)
+        self.assertIn("promptChoiceOnce", text)
+        self.assertIn('"Machine profile"', text)
         self.assertNotRegex(text, r"\bpromptBool\b")
         self.assertIn('"work"', text)
         self.assertIn('"personal"', text)
         self.assertIn("is_work", text)
         self.assertIn('eq .chezmoi.os "darwin"', text)
 
-    def test_intellij_uses_install_skip_choice(self) -> None:
+    def test_intellij_prompt_removed(self) -> None:
         text = read(".chezmoi.toml.tmpl")
-        self.assertIn("install_intellij", text)
-        self.assertIn('"install"', text)
-        self.assertIn('"skip"', text)
-        self.assertIn("IntelliJ IDEA keymap", text)
+        self.assertNotIn("install_intellij", text)
+        self.assertNotIn("IntelliJ", text)
 
 
 class ChezmoiIgnoreTest(unittest.TestCase):
@@ -56,6 +76,21 @@ class ChezmoiIgnoreTest(unittest.TestCase):
         self.assertIn("dot_config/systemd/", text)
         self.assertIn('ne .chezmoi.os "linux"', text)
 
+    def test_repo_only_files_never_deployed(self) -> None:
+        text = read(".chezmoiignore")
+        for entry in (
+            "install.sh",
+            "tools/",
+            ".chezmoiremove",
+            ".config/zed/keymap.macos.json",
+        ):
+            self.assertIn(entry, text)
+
+    def test_chezmoiremove_lists_old_targets(self) -> None:
+        text = read(".chezmoiremove")
+        self.assertIn(".config/ide/keybindings.json", text)
+        self.assertIn(".config/ide/intellij", text)
+
     def test_ide_state_dirs_ignored(self) -> None:
         text = read(".chezmoiignore")
         for entry in (".idea/", ".vscode/", ".cursor/", ".windsurf/"):
@@ -68,14 +103,48 @@ class GitconfigTemplateTest(unittest.TestCase):
         self.assertIn(".name", text)
         self.assertIn(".email", text)
 
-    def test_gh_credential_helper_personal_only(self) -> None:
+    def test_gh_credential_helper_per_machine_default(self) -> None:
+        # Outside the two trees: work machine -> enterprise host only,
+        # personal machine -> github.com only.
         text = read("dot_gitconfig.tmpl")
         self.assertIn("gh auth git-credential", text)
-        self.assertIn("if not .is_work", text)
+        self.assertIn('[credential "https://{{ $workHost }}"]', text)
+        self.assertIn('[credential "https://github.com"]', text)
+
+    def test_folder_credentials_are_isolated(self) -> None:
+        personal = read("dot_config/git/personal.gitconfig.tmpl")
+        work = read("dot_config/git/work.gitconfig.tmpl")
+        # Personal: github.com via gh as the personal user; work host disabled.
+        self.assertIn("username = {{ .github_user }}", personal)
+        p_work = personal.index('[credential "https://{{ $workHost }}"]')
+        self.assertEqual(personal[p_work:].split("\n")[1].strip(), "helper =")
+        # Work: enterprise host via gh; github.com credentials disabled.
+        w_gh = work.index('[credential "https://github.com"]')
+        self.assertEqual(work[w_gh:].split("\n")[1].strip(), "helper =")
+
+    def test_new_data_keys_have_defaults(self) -> None:
+        # Machines initialised before these prompts must keep applying.
+        data = read(".chezmoidata.toml")
+        self.assertIn('github_user = "sdc224"', data)
+        self.assertIn('work_github_host = ""', data)
 
     def test_local_override_include(self) -> None:
         text = read("dot_gitconfig.tmpl")
         self.assertIn("~/.gitconfig_local", text)
+
+    def test_per_folder_identity_includes(self) -> None:
+        text = read("dot_gitconfig.tmpl")
+        self.assertIn('[includeIf "gitdir:~/Programming/Personal/"]', text)
+        self.assertIn("~/.config/git/personal.gitconfig", text)
+        # Work include only when a work email was given.
+        work = text.index('[includeIf "gitdir:~/Programming/Work/"]')
+        self.assertIn("if or .work_email $workHost", text[:work])
+        self.assertIn("~/.config/git/work.gitconfig", text)
+
+    def test_personal_gitconfig_uses_personal_email(self) -> None:
+        text = read("dot_config/git/personal.gitconfig.tmpl")
+        self.assertIn(".personal_email", text)
+        self.assertIn(".name", text)
 
     def test_delta_pager_kept(self) -> None:
         text = read("dot_gitconfig.tmpl")
@@ -83,11 +152,20 @@ class GitconfigTemplateTest(unittest.TestCase):
 
 
 class ZshrcTemplateTest(unittest.TestCase):
-    def test_rancher_block_work_only(self) -> None:
+    def test_zia_block_work_only_and_rancher_gone(self) -> None:
         text = read("dot_zshrc.tmpl")
         self.assertTrue(repo.template_has_is_work_gate(text))
-        self.assertIn("RANCHER DESKTOP", text)
         self.assertIn("ZIA-CERT-STORE", text)
+        self.assertNotIn("RANCHER DESKTOP", text)
+        self.assertNotIn(".rd/bin", text)
+
+    def test_podman_docker_host_apple_silicon_only(self) -> None:
+        text = read("dot_zshrc.tmpl")
+        block = text.split('(eq .chezmoi.arch "arm64") -}}', 1)[1].split("{{ end", 1)[0]
+        self.assertIn("podman-machine-default-api.sock", block)
+        self.assertIn("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", block)
+        # No subprocess at shell start: the path is derived from TMPDIR.
+        self.assertNotIn("$(podman", block)
 
     def test_zsh_local_sourced(self) -> None:
         text = read("dot_zshrc.tmpl")
@@ -103,23 +181,51 @@ class ZshrcTemplateTest(unittest.TestCase):
         text = read("dot_zshrc.tmpl")
         self.assertIn("dump_zsh_state", text)
 
-    def test_brew_shellenv_for_non_login_shells(self) -> None:
-        # IDE terminals often skip ~/.zprofile; brew must still land on PATH.
+    def test_sources_zprofile_when_brew_missing(self) -> None:
+        # IDE terminals often skip ~/.zprofile; pull in brew via it on macOS.
         text = read("dot_zshrc.tmpl")
-        self.assertIn("brew shellenv", text)
-        self.assertIn("/opt/homebrew/bin/brew", text)
+        self.assertRegex(text, r"-z \$HOMEBREW_PREFIX")
+        self.assertIn('"$(uname -s)" == Darwin', text)
+        self.assertIn('source "$HOME/.zprofile"', text)
+
+    def test_workspace_variables(self) -> None:
+        text = read("dot_zshrc.tmpl")
+        for var in ("PROGRAMMING", "WORK", "PERSONAL"):
+            self.assertIn(f"export {var}=", text)
+
+    def test_carapace_guarded_on_compdef(self) -> None:
+        text = read("dot_zshrc.tmpl")
+        self.assertIn("$+functions[compdef]", text)
+        self.assertLess(
+            text.index("$+functions[compdef]"), text.index("carapace _carapace zsh")
+        )
+
+    def test_welcome_card_on_first_shell(self) -> None:
+        text = read("dot_zshrc.tmpl")
+        self.assertIn("show-welcome", text)
+        self.assertIn("dotfiles-help --short", text)
 
 
 class IdeKeysTemplateTest(unittest.TestCase):
-    def test_intellij_gated_on_work_or_flag(self) -> None:
+    def test_no_intellij_or_profile_gating(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")
-        self.assertIn(".is_work", text)
-        self.assertIn(".install_intellij", text)
+        self.assertNotIn("IntelliJ", text)
+        self.assertNotIn("install_intellij", text)
 
-    def test_deploys_to_code_cursor_windsurf(self) -> None:
+    def test_deploys_to_code_cursor_antigravity(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")
-        for app in ("Code", "Cursor", "Windsurf"):
-            self.assertIn(app, text)
+        self.assertIn(
+            'for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"', text
+        )
+        self.assertNotIn("Windsurf", text)
+        self.assertIn("$BASE/$app/User", text)
+
+    def test_picks_generated_file_per_os(self) -> None:
+        text = read("run_onchange_after_30-ide-keys.sh.tmpl")
+        self.assertIn("keybindings.macos.json", text)
+        self.assertIn("keybindings.linux.json", text)
+        self.assertIn("Library/Application Support", text)
+        self.assertIn("XDG_CONFIG_HOME", text)
 
     def test_backs_up_before_overwrite(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")

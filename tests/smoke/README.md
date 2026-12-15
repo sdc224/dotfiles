@@ -27,3 +27,7 @@ PROFILE=personal bash tests/smoke/run.sh   # on Fedora or macOS
 PROFILE=work bash tests/smoke/run.sh
 ./tests/smoke/docker-run.sh work           # Fedora via Docker
 ```
+
+The Fedora container runs as root, so `run.sh` exports `DOTFILES_ALLOW_ROOT=1`
+(install.sh refuses root otherwise); `docker-run.sh` passes it too. The CI workflows
+under `.github/` need the same variable if they call install.sh directly.
