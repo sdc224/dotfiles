@@ -160,7 +160,7 @@ Runtimes and cross-platform CLIs stay in **mise**, not in these backends. That i
 | [`docs/FEDORA.md`](docs/FEDORA.md) | Linux/Fedora host notes (COPR Ghostty, systemd timer, Docker) |
 | [`docs/TESTING.md`](docs/TESTING.md) | How to run unit/integration/coverage/lint |
 | [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) | OS × profile feature matrix |
-| [`cli_tools_guide.md`](cli_tools_guide.md) | What each modern CLI replaces and why |
+| [`docs/TOOLS.md`](docs/TOOLS.md) | **Every tool and app:** how to use it, what it replaces, why |
 
 ---
 
@@ -290,7 +290,7 @@ Every tool resolves to a prebuilt binary (aqua/github backends): nothing compile
 
 Run **`dotfiles-help`** for every command with a one-line description.
 
-Narrative “why this tool” table: [`cli_tools_guide.md`](cli_tools_guide.md).
+How to use each tool, what it replaces and why: [`docs/TOOLS.md`](docs/TOOLS.md).
 
 ### Prompt
 

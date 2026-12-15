@@ -128,3 +128,5 @@ row "chezmoi update" "pull the repo and re-apply" chezmoi
 row "dotfiles-init" "change profile / git identities" dotfiles-init
 row "reload" "restart the shell" zsh
 echo
+printf 'How to use each tool and why: %s/docs/TOOLS.md\n' "$(chezmoi source-path 2>/dev/null || echo ~/.local/share/chezmoi)"
+echo
