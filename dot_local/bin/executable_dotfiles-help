@@ -120,6 +120,7 @@ printf '  %-24s %s\n' "Ctrl+C / Ctrl+V" "copy (only with a selection, else inter
 
 h "Dotfiles"
 row "dotfiles-doctor" "health check; fixes safe issues" dotfiles-doctor
+row "dotfiles-gh-login" "log gh in: github.com (personal) + work host" gh
 row "dotfiles-sync" "drift: repo vs machine, with the fix for each item" dotfiles-sync
 row "dotfiles-sync --fix" "repo wins (apply + install missing)" dotfiles-sync
 row "dotfiles-sync --adopt" "machine wins (record hand installs)" dotfiles-sync

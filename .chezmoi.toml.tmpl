@@ -6,9 +6,12 @@
 {{- $profile := promptChoiceOnce . "profile" "Machine profile" (list "work" "personal") $profileDefault -}}
 {{- $name := promptStringOnce . "name" "Your name" "Sourodeep Chatterjee" -}}
 {{- $personalEmail := promptStringOnce . "personal_email" "Personal git email (~/Programming/Personal)" "sourodeep224@outlook.com" -}}
+{{- $githubUser := promptStringOnce . "github_user" "Personal GitHub username (github.com)" "sdc224" -}}
 {{- $workEmail := "" -}}
+{{- $workGithubHost := "" -}}
 {{- if eq $profile "work" -}}
 {{-   $workEmail = promptStringOnce . "work_email" "Work git email (~/Programming/Work)" "" -}}
+{{-   $workGithubHost = promptStringOnce . "work_github_host" "Work GitHub host (GitHub Enterprise)" "github.intuit.com" -}}
 {{- end -}}
 {{- $email := $personalEmail -}}
 {{- if and (eq $profile "work") $workEmail -}}{{- $email = $workEmail -}}{{- end -}}
@@ -22,3 +25,7 @@
     # commits as personal_email, ~/Programming/Work as work_email.
     personal_email = {{ $personalEmail | quote }}
     work_email = {{ $workEmail | quote }}
+    # GitHub accounts: github.com = personal (github_user), the enterprise
+    # host = work. Each is only usable in its own ~/Programming folder.
+    github_user = {{ $githubUser | quote }}
+    work_github_host = {{ $workGithubHost | quote }}

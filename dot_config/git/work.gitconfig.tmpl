@@ -1,6 +1,20 @@
-{{ if .work_email -}}
-# Identity for ~/Programming/Work (included from ~/.gitconfig).
+{{- $workHost := .work_github_host -}}{{- if and .is_work (not $workHost) -}}{{- $workHost = "github.intuit.com" -}}{{- end -}}
+{{ if or .work_email $workHost -}}
+# ~/Programming/Work (included from ~/.gitconfig): work identity and ONLY the
+# work GitHub Enterprise account. Personal github.com credentials are switched
+# off here (public github.com repos still clone read-only).
 [user]
     name = {{ .name | quote }}
+{{- if .work_email }}
     email = {{ .work_email | quote }}
+{{- end }}
+{{ if $workHost -}}
+[credential "https://{{ $workHost }}"]
+    helper =
+    helper = !gh auth git-credential
+{{ end -}}
+[credential "https://github.com"]
+    helper =
+[credential "https://gist.github.com"]
+    helper =
 {{ end -}}

@@ -89,25 +89,30 @@ fi
 echo "=== done $(date -u +%FT%TZ) ==="
 
 # Auto drift check: dotfiles-sync runs inside every weekly update.
-# Report-only by default. When packages were installed by hand it records
-# them in the manifests and opens ONE PR (dotfiles-sync --pr), only if gh is
-# logged in and no sync PR is already open. Opt out: DOTFILES_SYNC_AUTO_PR=0.
+# When packages were installed by hand (or managed files edited), it records
+# them on a fresh branch off origin/main and opens ONE PR (dotfiles-sync --pr).
+# sync itself checks gh's login for the repo's host, skips when a sync PR is
+# already open, and commits with your personal identity. Opt out of PRs:
+# DOTFILES_SYNC_AUTO_PR=0 (the check still runs and is reported).
 DRIFT="clean"
 if command -v dotfiles-sync &>/dev/null; then
   if dotfiles-sync --check >>"$LOG" 2>&1; then
     echo "auto-update: drift check clean"
   else
     DRIFT="drift-detected"
-    echo "auto-update: drift detected, see log above (dotfiles-sync for details)" >&2
-    REPO="${CHEZMOI_SOURCE_DIR:-$HOME/.local/share/chezmoi}"
-    if [ "${DOTFILES_SYNC_AUTO_PR:-1}" = "1" ] &&
-      grep -q '"extra": \[$' <<<"$(dotfiles-sync --json 2>/dev/null || true)" &&
-      command -v gh &>/dev/null && gh auth status &>/dev/null &&
-      [ -z "$(cd "$REPO" 2>/dev/null && gh pr list --search "record local machine drift in:title" --state open --json number -q '.[].number' 2>/dev/null || true)" ]; then
-      echo "auto-update: hand-installed packages found, opening a sync PR"
-      if dotfiles-sync --pr >>"$LOG" 2>&1; then DRIFT="drift-pr-opened"; fi
-    else
-      echo "auto-update: no PR opened (nothing to adopt, gh logged out, opt-out, or PR already open)"
+    echo "auto-update: drift detected (run dotfiles-sync for each item and its fix)" >&2
+    if [ "${DOTFILES_SYNC_AUTO_PR:-1}" = "1" ]; then
+      pr_out="$(dotfiles-sync --pr 2>&1)"
+      pr_rc=$?
+      printf '%s\n' "$pr_out" >>"$LOG"
+      case "$pr_rc" in
+        0) if grep -q '^✓ https://' <<<"$pr_out"; then DRIFT="drift-pr-opened"; fi ;;
+        3) DRIFT="drift-pr-blocked"
+           echo "auto-update: no PR: $(grep -m1 'cannot open a sync PR' <<<"$pr_out")" >&2
+           grep -m1 '  fix:' <<<"$pr_out" >&2 || true ;;
+        *) DRIFT="drift-pr-failed"
+           echo "auto-update: sync PR failed, see $LOG" >&2 ;;
+      esac
     fi
   fi
 fi

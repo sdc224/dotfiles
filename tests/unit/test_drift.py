@@ -121,6 +121,64 @@ class MiseStateTest(unittest.TestCase):
         self.assertEqual(stale, ["bat"])
 
 
+class PRPreflightTest(unittest.TestCase):
+    REPO = pathlib.Path("/r")
+
+    def _run(self, table):
+        def fake(cmd, **kw):
+            for key, result in table.items():
+                if " ".join(cmd).endswith(key):
+                    return result
+            return cp()
+        return fake
+
+    def test_raw_origin_url_gives_host_even_with_insteadof(self) -> None:
+        with mock.patch.object(drift, "run", self._run(
+                {"remote.origin.url": cp("https://github.com/sdc224/dotfiles.git\n")})):
+            self.assertEqual(drift.remote_info(self.REPO), ("github.com", "sdc224/dotfiles"))
+        with mock.patch.object(drift, "run", self._run(
+                {"remote.origin.url": cp("git@github.com:sdc224/dotfiles.git\n")})):
+            self.assertEqual(drift.remote_info(self.REPO), ("github.com", "sdc224/dotfiles"))
+
+    def test_logged_in_elsewhere_names_both_hosts(self) -> None:
+        table = {
+            "remote.origin.url": cp("https://github.com/sdc224/dotfiles.git"),
+            "auth status --hostname github.com": cp(rc=1),
+            "auth status": cp(stderr="  ✓ Logged in to github.intuit.com account me (keyring)"),
+        }
+        with mock.patch.object(drift, "run", self._run(table)), \
+             mock.patch.object(drift, "have", return_value=True):
+            with self.assertRaises(drift.PRBlocked) as ctx:
+                drift.pr_preflight(self.REPO)
+        msg = str(ctx.exception)
+        self.assertIn("not logged in to github.com", msg)
+        self.assertIn("only logged in to github.intuit.com", msg)
+        self.assertIn("dotfiles-gh-login", msg)
+
+    def test_refuses_work_email(self) -> None:
+        table = {
+            "remote.origin.url": cp("https://github.com/sdc224/dotfiles.git"),
+            "data --format json": cp('{"name": "S", "personal_email": "s@intuit.com"}'),
+        }
+        with mock.patch.object(drift, "run", self._run(table)), \
+             mock.patch.object(drift, "have", return_value=True):
+            with self.assertRaises(drift.PRBlocked) as ctx:
+                drift.pr_preflight(self.REPO)
+        self.assertIn("refusing to commit as work", str(ctx.exception))
+
+    def test_existing_sync_pr_blocks_duplicate(self) -> None:
+        table = {
+            "remote.origin.url": cp("https://github.com/sdc224/dotfiles.git"),
+            "data --format json": cp('{"name": "S", "personal_email": "s@outlook.com"}'),
+            ".[].url": cp("https://github.com/sdc224/dotfiles/pull/7\n"),
+        }
+        with mock.patch.object(drift, "run", self._run(table)), \
+             mock.patch.object(drift, "have", return_value=True):
+            with self.assertRaises(drift.PRBlocked) as ctx:
+                drift.pr_preflight(self.REPO)
+        self.assertIn("pull/7", str(ctx.exception))
+
+
 class ExitCodeTest(unittest.TestCase):
     CLEAN = {"os": "Darwin", "profile": "personal", "repo": "/r", "files_edited": [],
              "files_pending": [], "missing": [], "extra": [], "failed": [],

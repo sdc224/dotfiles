@@ -1,3 +1,4 @@
+{{- $workHost := .work_github_host -}}{{- if and .is_work (not $workHost) -}}{{- $workHost = "github.intuit.com" -}}{{- end -}}
 [user]
     name = {{ .name | quote }}
     email = {{ .email | quote }}
@@ -27,18 +28,28 @@
 [diff]
     colorMoved = default
 
-{{ if not .is_work -}}
-# Personal machine: use gh as the Git credential helper
+# GitHub credentials come from gh (one login per host: dotfiles-gh-login).
+# Outside ~/Programming/{Work,Personal}: the machine's own account only.
+# Inside them, ~/.config/git/{work,personal}.gitconfig narrow it further.
+{{ if .is_work -}}
+{{ if $workHost -}}
+[credential "https://{{ $workHost }}"]
+    helper =
+    helper = !gh auth git-credential
+{{ end -}}
+{{ else -}}
 [credential "https://github.com"]
+    helper =
     helper = !gh auth git-credential
 [credential "https://gist.github.com"]
+    helper =
     helper = !gh auth git-credential
 {{ end -}}
 # Per-folder identity: anything cloned under ~/Programming/Personal commits as
 # you personally, ~/Programming/Work as your work account (use `gclone`).
 [includeIf "gitdir:~/Programming/Personal/"]
     path = ~/.config/git/personal.gitconfig
-{{ if .work_email -}}
+{{ if or .work_email $workHost -}}
 [includeIf "gitdir:~/Programming/Work/"]
     path = ~/.config/git/work.gitconfig
 {{ end -}}

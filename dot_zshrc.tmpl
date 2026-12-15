@@ -1,3 +1,4 @@
+{{- $workHost := .work_github_host -}}{{- if and .is_work (not $workHost) -}}{{- $workHost = "github.intuit.com" -}}{{- end -}}
 # =========================================================================
 # GLOBAL CONFIGS (Load in all terminals: Ghostty, iTerm, VSCode, etc.)
 # =========================================================================
@@ -118,6 +119,21 @@ if [[ $- == *i* ]]; then
 
   # Workspace jumps (also see `proj` and `gclone` in ~/.zsh_aliases)
   hash -d prog="$PROGRAMMING" work="$WORK" personal="$PERSONAL"   # cd ~work
+
+  # gh's default host follows the folder (inside a repo gh uses the remote's
+  # host anyway): Personal -> github.com, Work -> the enterprise host.
+  _dotfiles_gh_host() {
+    case "$PWD/" in
+      "$PERSONAL"/*) export GH_HOST=github.com ;;
+{{- if $workHost }}
+      "$WORK"/*) export GH_HOST={{ $workHost | quote }} ;;
+{{- end }}
+      *) unset GH_HOST ;;
+    esac
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook chpwd _dotfiles_gh_host
+  _dotfiles_gh_host
 
   # First interactive shell after setup: show what this terminal can do.
   if [[ -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/show-welcome" ]]; then

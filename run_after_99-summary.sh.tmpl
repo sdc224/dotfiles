@@ -42,6 +42,15 @@ if [ "$FAILED" -gt 0 ] || [ "$MANUAL" -gt 0 ]; then
 fi
 
 # First successful apply on this machine: leave a welcome card for the next shell.
+# GitHub logins are interactive (browser), so apply cannot do them: say so.
+if command -v dotfiles-gh-login >/dev/null 2>&1 && command -v gh >/dev/null 2>&1; then
+  if ! gh_check="$(dotfiles-gh-login --check 2>&1)"; then
+    printf '  %s- GitHub login needed%s (git push, drift PRs):\n' "$Y" "$N"
+    grep '✗' <<<"$gh_check" | sed 's/^/      /'
+    printf '      fix:   %sdotfiles-gh-login%s\n' "$B" "$N"
+  fi
+fi
+
 if [ ! -f "$STATE/welcomed" ]; then
   : >"$STATE/welcomed"
   : >"$STATE/show-welcome"

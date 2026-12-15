@@ -476,10 +476,15 @@ class AutoUpdateScriptTest(unittest.TestCase):
 
     def test_sync_auto_pr_guards(self) -> None:
         self.assertIn("DOTFILES_SYNC_AUTO_PR", self.TEXT)
-        self.assertIn("gh auth status", self.TEXT)
         self.assertIn("dotfiles-sync --pr", self.TEXT)
-        # Only opens a PR when a sync PR is not already open.
-        self.assertIn("gh pr list", self.TEXT)
+        # A PR that cannot open is reported with its cause, never silent.
+        self.assertIn("drift-pr-blocked", self.TEXT)
+        self.assertIn("drift-pr-failed", self.TEXT)
+        # The guards live in the engine: host-specific gh login, one open PR.
+        engine = read("dot_local/libexec/dotfiles/drift.py")
+        self.assertIn('"gh", "auth", "status", "--hostname"', engine)
+        self.assertIn('"gh", "pr", "list"', engine)
+        self.assertIn('"worktree", "add"', engine)
 
     def test_status_file_fields(self) -> None:
         self.assertIn("last_run=", self.TEXT)
@@ -582,7 +587,7 @@ class DoctorScriptTest(unittest.TestCase):
     def test_interactive_prompts(self) -> None:
         self.assertIn("[ -t 0 ]", self.TEXT)
         self.assertIn("read -r -p", self.TEXT)
-        self.assertIn("gh auth login", self.TEXT)
+        self.assertIn("dotfiles-gh-login", self.TEXT)
         self.assertIn("chezmoi re-add", self.TEXT)
         self.assertNotIn('"$FIX"', self.TEXT)
 

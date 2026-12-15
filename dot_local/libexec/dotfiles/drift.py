@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 HOME = pathlib.Path.home()
@@ -334,9 +335,11 @@ def add_to_toml(path: pathlib.Path, section: str, key: str, names: list[str]) ->
     return True
 
 
-def adopt(d: dict) -> list[str]:
-    """Record this machine's state into the repo. Returns changed repo paths."""
+def adopt(d: dict, target: pathlib.Path | None = None) -> list[str]:
+    """Record this machine's state into the repo, or into `target` (a PR
+    worktree, leaving your checkout untouched). Returns changed repo paths."""
     repo = pathlib.Path(d["repo"])
+    dest = target or repo
     changed: list[str] = []
     keys = {"brew": ("brew", "formulae"), "cask": ("cask", "casks"),
             "flatpak": ("flatpak", "packages")}
@@ -345,7 +348,7 @@ def adopt(d: dict) -> list[str]:
         if not names:
             continue
         rel = manifest_for(label, d["profile"])
-        if add_to_toml(repo / rel, section, key, names):
+        if add_to_toml(dest / rel, section, key, names):
             print(f"✓ added {', '.join(names)} to {rel} [{section}]")
             changed.append(rel)
     mise_extra = [n for lb, n in d["extra"] if lb == "mise"]
@@ -356,48 +359,137 @@ def adopt(d: dict) -> list[str]:
             print(f'    "{n}" = "latest"')
     for p in d["files_edited"]:
         src = run(["chezmoi", "source-path", str(HOME / p)]).stdout.strip()
-        if src.endswith(".tmpl"):
+        if not src or src.endswith(".tmpl"):
             print(f"· ~/{p} comes from a template; move the change into it by hand: "
                   f"chezmoi edit ~/{p}")
             continue
-        if run(["chezmoi", "re-add", str(HOME / p)]).returncode == 0 and src:
+        rel = os.path.relpath(os.path.realpath(src), os.path.realpath(repo))
+        if target is not None:
+            # Same content chezmoi re-add would store, written into the worktree.
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(HOME / p, dest / rel)
+            print(f"✓ recorded ~/{p}")
+            changed.append(rel)
+        elif run(["chezmoi", "re-add", str(HOME / p)]).returncode == 0:
             print(f"✓ re-added ~/{p}")
-            changed.append(os.path.relpath(src, repo))
+            changed.append(rel)
         else:
             print(f"✗ re-add failed for ~/{p}: see chezmoi diff ~/{p}")
     return sorted(set(changed))
 
 
-def open_pr(repo: pathlib.Path, paths: list[str]) -> int:
-    if not paths:
-        print("nothing to record: no manifest or file changes")
+def identity(repo: pathlib.Path) -> tuple[str, str]:
+    """Personal identity for sync commits, never the work email."""
+    data = {}
+    p = run(["chezmoi", "data", "--format", "json"])
+    if p.returncode == 0:
+        try:
+            data = json.loads(p.stdout)
+        except json.JSONDecodeError:
+            pass
+    name = data.get("name") or run(["git", "-C", str(repo), "config", "user.name"]).stdout.strip()
+    email = data.get("personal_email") or run(
+        ["git", "-C", str(repo), "config", "--local", "user.email"]).stdout.strip()
+    return name, email
+
+
+def remote_info(repo: pathlib.Path) -> tuple[str, str]:
+    """(host, owner/name) of origin, e.g. ('github.com', 'sdc224/dotfiles')."""
+    # Raw config value: `remote get-url` applies insteadOf rewrites (mirrors).
+    url = run(["git", "-C", str(repo), "config", "--get", "remote.origin.url"]).stdout.strip()
+    m = re.match(r"(?:https?://|git@|ssh://git@)([^/:]+)[/:](.+?)(?:\.git)?$", url)
+    return (m.group(1), m.group(2)) if m else ("", "")
+
+
+class PRBlocked(Exception):
+    """Cannot open the PR: message = cause, then the exact fix."""
+
+
+def pr_preflight(repo: pathlib.Path) -> tuple[str, str, str, str, str]:
+    host, slug = remote_info(repo)
+    if not host:
+        raise PRBlocked("the repo has no GitHub origin remote\n"
+                        f"  fix: git -C {repo} remote add origin https://github.com/<you>/dotfiles.git")
+    if not have("gh"):
+        raise PRBlocked("gh is not installed\n  fix: mise install gh")
+    if run(["gh", "auth", "status", "--hostname", host]).returncode != 0:
+        st = run(["gh", "auth", "status"])
+        others = re.findall(r"Logged in to (\S+)", st.stdout + st.stderr)
+        extra = f" (it is only logged in to {', '.join(others)})" if others else ""
+        raise PRBlocked(f"gh is not logged in to {host}{extra}\n"
+                        "  fix: dotfiles-gh-login   (logs in to every host this machine uses)")
+    name, email = identity(repo)
+    if not email or "intuit" in email.lower():
+        raise PRBlocked("no personal git email for this repo (refusing to commit as work)\n"
+                        "  fix: dotfiles-init  (set the personal email)")
+    env = {**os.environ, "GH_HOST": host}
+    open_prs = run(["gh", "pr", "list", "--repo", slug, "--state", "open",
+                    "--search", "record local machine drift in:title",
+                    "--json", "url", "-q", ".[].url"], env=env)
+    if open_prs.returncode == 0 and open_prs.stdout.strip():
+        raise PRBlocked(f"a sync PR is already open: {open_prs.stdout.split()[0]}\n"
+                        "  fix: merge or close it; the next run opens a fresh one")
+    base = run(["git", "-C", str(repo), "symbolic-ref", "--short",
+                "refs/remotes/origin/HEAD"]).stdout.strip().removeprefix("origin/") or "main"
+    return host, slug, base, name, email
+
+
+def open_pr(d: dict) -> int:
+    """Adopt into a fresh worktree off origin/<default branch>, push, open a PR.
+    Your checkout (often on a feature branch) is never touched."""
+    repo = pathlib.Path(d["repo"])
+    if not d["extra"] and not d["files_edited"]:
+        print("nothing to record: no hand-installed packages or edited files")
         return 0
-    if not have("gh") or run(["gh", "auth", "status"]).returncode != 0:
-        print("gh is missing or not logged in: run `gh auth login`, then dotfiles-sync --pr")
-        return 1
-    host = platform.node().split(".")[0] or "machine"
-    branch = f"sync/{host}-{run(['date', '+%Y%m%d%H%M%S']).stdout.strip()}"
-    title = "chore(sync): 🤖 record local machine drift"
+    try:
+        host, slug, base, name, email = pr_preflight(repo)
+    except PRBlocked as e:
+        print(f"✗ cannot open a sync PR: {e}")
+        return 3
     git = ["git", "-C", str(repo)]
-    base = run(git + ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
-    steps = [
-        git + ["switch", "-c", branch],
-        git + ["add", "--", *paths],
-        git + ["commit", "-m", title, "--", *paths],
-        git + ["push", "-u", "origin", branch],
-    ]
-    for cmd in steps:
-        r = run(cmd)
+    stamp = run(["date", "+%Y%m%d-%H%M%S"]).stdout.strip()
+    hostname = (platform.node().split(".")[0] or "machine").lower()
+    branch = f"sync/{hostname}-{stamp}"
+    title = "chore(sync): 🤖 record local machine drift"
+    wt = pathlib.Path(tempfile.mkdtemp(prefix="dotfiles-sync-"))
+    try:
+        r = run(git + ["fetch", "-q", "origin", base])
         if r.returncode != 0:
-            print(f"✗ {' '.join(cmd[3:])}: {(r.stderr or r.stdout).strip()}")
-            run(git + ["switch", base])
+            print(f"✗ git fetch origin {base}: {(r.stderr or r.stdout).strip()}")
             return 1
-    body = (f"Opened by `dotfiles-sync --pr` on {OS} ({host}).\n\n"
-            "Files:\n" + "".join(f"- `{p}`\n" for p in paths))
-    r = run(["gh", "pr", "create", "--title", title, "--body", body], cwd=repo)
-    print(r.stdout.strip() or r.stderr.strip())
-    run(git + ["switch", base])
-    return r.returncode
+        r = run(git + ["worktree", "add", "-q", "-b", branch, str(wt), f"origin/{base}"])
+        if r.returncode != 0:
+            print(f"✗ git worktree add: {(r.stderr or r.stdout).strip()}")
+            return 1
+        try:
+            paths = adopt(d, target=wt)
+        except (OSError, ValueError) as e:  # never a traceback in a weekly job
+            print(f"✗ recording drift into the PR branch failed: {e}")
+            return 1
+        if not paths:
+            print("nothing to record after filtering (denied apps / templates / mise only)")
+            return 0
+        wgit = ["git", "-C", str(wt), "-c", f"user.name={name}", "-c", f"user.email={email}"]
+        body = (f"Opened by `dotfiles-sync --pr` on {OS} ({hostname}).\n\n"
+                "Recorded from this machine:\n" + "".join(f"- `{p}`\n" for p in paths)
+                + "\nMerge, then `chezmoi update` on other machines to converge.")
+        for cmd in (wgit + ["add", "--", *paths],
+                    wgit + ["commit", "-q", "-m", title],
+                    wgit + ["push", "-q", "-u", "origin", branch]):
+            r = run(cmd)
+            if r.returncode != 0:
+                cause = (r.stderr or r.stdout).strip()
+                print(f"✗ {' '.join(cmd[7:9])}: {cause}")
+                if "push" in cmd:
+                    print(f"  fix: dotfiles-gh-login, then check: git -C {repo} ls-remote origin"
+                          f"  (git uses gh's {host} login under ~/Programming/Personal)")
+                return 1
+        r = run(["gh", "pr", "create", "--repo", slug, "--base", base, "--head", branch,
+                 "--title", title, "--body", body], env={**os.environ, "GH_HOST": host})
+        print(("✓ " if r.returncode == 0 else "✗ ") + (r.stdout.strip() or r.stderr.strip()))
+        return r.returncode
+    finally:
+        run(git + ["worktree", "remove", "--force", str(wt)])
 
 
 def main(argv: list[str]) -> int:
@@ -423,8 +515,10 @@ def main(argv: list[str]) -> int:
     if mode == "--fix":
         return fix(d)
     if mode in ("--adopt", "--pr"):
-        paths = adopt(d)
-        return open_pr(pathlib.Path(d["repo"]), paths) if mode == "--pr" else 0
+        if mode == "--pr":
+            return open_pr(d)
+        adopt(d)
+        return 0
     if has_drift(d):
         print("\nnext: dotfiles-sync --fix (repo wins) or --adopt (machine wins)")
     return 0

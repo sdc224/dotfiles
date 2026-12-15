@@ -131,6 +131,7 @@ if [ "$OS" = "Darwin" ]; then
     warn "an Intel Homebrew also exists in /usr/local (only /opt/homebrew is used; remove it with the Homebrew uninstall script --path=/usr/local)"
   fi
 else
+  # shellcheck disable=SC1091 # os-release exists on every target Linux
   say "-- host: $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") $(uname -m)"
 fi
 
@@ -328,30 +329,23 @@ else
   note "no update log yet"
 fi
 
-# 10. GitHub auth is required: without it dotfiles-sync cannot open PRs,
-# so the setup is not finished until this passes. Two accounts on one
-# host are supported (gh auth login twice, gh auth switch --user to flip
-# the machine-wide active account); git pushes follow the active one via
-# the gh credential helper.
-if command -v gh &>/dev/null && gh auth token &>/dev/null 2>&1; then
-  active="$(gh api user --jq .login 2>/dev/null || echo unknown)"
-  ok "gh authenticated as ${active:-unknown}"
-  case "$PROFILE" in
-  true/*)
-    accounts="$(gh auth status 2>&1 | grep -c "Logged in" || true)"
-    if [ "${accounts:-0}" -lt 2 ]; then
-      note "work profile with one gh account: for personal work add it with 'gh auth login', then flip with 'gh auth switch --user <name>' (machine-wide)"
-    fi
-    ;;
-  esac
-elif ask_yes_no "gh needs auth. Run 'gh auth login' now?"; then
-  if gh auth login && command -v gh &>/dev/null && gh auth token &>/dev/null 2>&1; then
-    fixed "gh authenticated"
+# 10. GitHub auth, one login per host: github.com = personal account,
+# the enterprise host = work (work profile). Without the github.com login
+# dotfiles-sync cannot open drift PRs. git limits each account to its own
+# ~/Programming folder (see ~/.config/git/{personal,work}.gitconfig).
+if ! command -v dotfiles-gh-login &>/dev/null; then
+  fail "dotfiles-gh-login missing — run 'chezmoi apply'"
+elif gh_out="$(dotfiles-gh-login --check 2>&1)"; then
+  while IFS= read -r line; do ok "gh ${line#✓ }"; done <<<"$gh_out"
+elif ask_yes_no "gh is not logged in to every host. Run dotfiles-gh-login now?"; then
+  if dotfiles-gh-login; then
+    fixed "gh logged in to every host"
   else
-    fail "gh auth incomplete — run 'gh auth login', then re-run doctor"
+    fail "gh login incomplete — run 'dotfiles-gh-login', then re-run doctor"
   fi
 else
-  fail "gh auth required — run 'gh auth login', then re-run doctor"
+  printf '%s\n' "$gh_out" | sed 's/^/    /'
+  fail "gh login required — run 'dotfiles-gh-login', then re-run doctor"
 fi
 
 # 11. Git identity (advisory only).

@@ -121,6 +121,10 @@ name_default="$(json_str name)"
 personal_default="$(json_str personal_email)"
 [ -n "$personal_default" ] || personal_default="sourodeep224@outlook.com"
 work_default="$(json_str work_email)"
+gh_user_default="$(json_str github_user)"
+[ -n "$gh_user_default" ] || gh_user_default="sdc224"
+work_host_default="$(json_str work_github_host)"
+[ -n "$work_host_default" ] || work_host_default="github.intuit.com"
 
 if [ "$(uname -s)" = "Darwin" ]; then
   profile_default="work"
@@ -149,11 +153,19 @@ read_line "Personal git email (~/Programming/Personal)" "$personal_default"
 personal_email="$REPLY"
 say "  -> $personal_email"
 
+read_line "Personal GitHub username (github.com)" "$gh_user_default"
+github_user="$REPLY"
+say "  -> $github_user"
+
 work_email=""
+work_github_host=""
 if [ "$profile" = "work" ]; then
   read_line "Work git email (~/Programming/Work)" "$work_default"
   work_email="$REPLY"
   say "  -> $work_email"
+  read_line "Work GitHub host (GitHub Enterprise)" "$work_host_default"
+  work_github_host="$REPLY"
+  say "  -> $work_github_host"
 fi
 
 say ""
@@ -161,7 +173,9 @@ say "== summary =="
 say "  Machine profile:    $profile"
 say "  Name:               $name"
 say "  Personal email:     $personal_email   (~/Programming/Personal)"
+say "  Personal GitHub:    github.com/$github_user   (only usable in ~/Programming/Personal)"
 [ "$profile" = "work" ] && say "  Work email:         $work_email   (~/Programming/Work, default elsewhere)"
+[ "$profile" = "work" ] && say "  Work GitHub:        $work_github_host   (only usable in ~/Programming/Work)"
 say ""
 
 proceed="Y"
@@ -182,8 +196,10 @@ say ""
 say "== applying (only changes are printed; silence means already up to date) =="
 ARGS=(--promptChoice "Machine profile=$profile"
   --promptString "Your name=$name"
-  --promptString "Personal git email (~/Programming/Personal)=$personal_email")
-[ "$profile" = "work" ] && ARGS+=(--promptString "Work git email (~/Programming/Work)=$work_email")
+  --promptString "Personal git email (~/Programming/Personal)=$personal_email"
+  --promptString "Personal GitHub username (github.com)=$github_user")
+[ "$profile" = "work" ] && ARGS+=(--promptString "Work git email (~/Programming/Work)=$work_email"
+  --promptString "Work GitHub host (GitHub Enterprise)=$work_github_host")
 # --prompt: re-ask the *Once prompts instead of reusing the stored answers.
 chezmoi init --apply -v --no-tty --prompt "${ARGS[@]}"
 
@@ -194,6 +210,7 @@ say "Packages and mise tools are re-checked on every apply (fast when present);"
 say "the summary at the end lists anything that still needs you."
 say ""
 say "Next:"
+say "  dotfiles-gh-login         # log gh in: github.com (personal) + work host"
 say "  dotfiles-doctor          # verify profile + health"
 say "  chezmoi data             # show profile and identities"
 say "  chezmoi status           # any remaining drift"

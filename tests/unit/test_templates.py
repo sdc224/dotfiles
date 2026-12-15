@@ -91,10 +91,30 @@ class GitconfigTemplateTest(unittest.TestCase):
         self.assertIn(".name", text)
         self.assertIn(".email", text)
 
-    def test_gh_credential_helper_personal_only(self) -> None:
+    def test_gh_credential_helper_per_machine_default(self) -> None:
+        # Outside the two trees: work machine -> enterprise host only,
+        # personal machine -> github.com only.
         text = read("dot_gitconfig.tmpl")
         self.assertIn("gh auth git-credential", text)
-        self.assertIn("if not .is_work", text)
+        self.assertIn('[credential "https://{{ $workHost }}"]', text)
+        self.assertIn('[credential "https://github.com"]', text)
+
+    def test_folder_credentials_are_isolated(self) -> None:
+        personal = read("dot_config/git/personal.gitconfig.tmpl")
+        work = read("dot_config/git/work.gitconfig.tmpl")
+        # Personal: github.com via gh as the personal user; work host disabled.
+        self.assertIn("username = {{ .github_user }}", personal)
+        p_work = personal.index('[credential "https://{{ $workHost }}"]')
+        self.assertEqual(personal[p_work:].split("\n")[1].strip(), "helper =")
+        # Work: enterprise host via gh; github.com credentials disabled.
+        w_gh = work.index('[credential "https://github.com"]')
+        self.assertEqual(work[w_gh:].split("\n")[1].strip(), "helper =")
+
+    def test_new_data_keys_have_defaults(self) -> None:
+        # Machines initialised before these prompts must keep applying.
+        data = read(".chezmoidata.toml")
+        self.assertIn('github_user = "sdc224"', data)
+        self.assertIn('work_github_host = ""', data)
 
     def test_local_override_include(self) -> None:
         text = read("dot_gitconfig.tmpl")
@@ -106,7 +126,7 @@ class GitconfigTemplateTest(unittest.TestCase):
         self.assertIn("~/.config/git/personal.gitconfig", text)
         # Work include only when a work email was given.
         work = text.index('[includeIf "gitdir:~/Programming/Work/"]')
-        self.assertIn("if .work_email", text[:work])
+        self.assertIn("if or .work_email $workHost", text[:work])
         self.assertIn("~/.config/git/work.gitconfig", text)
 
     def test_personal_gitconfig_uses_personal_email(self) -> None:

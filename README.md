@@ -192,6 +192,20 @@ chezmoi re-add ~/.zshrc   # or use doctor’s [r]e-add prompt
 - **Logs:** `~/.local/share/dotfiles-update.log` and `~/.local/share/dotfiles-update.status`
 - **Upstream:** scheduled GitHub Action audits declared packages + `mise outdated` and may open a deps PR.
 
+**PRs from drift** need gh logged in to `github.com`: run `dotfiles-gh-login` once. The weekly run then opens one sync PR when you hand-install something. It cuts the PR from `origin/main` in a temporary worktree, so your checkout and its branch are untouched, and commits as your personal identity. If it can't open a PR, the status file says `drift-pr-blocked` and the log names the cause and the fix.
+
+### GitHub accounts per folder
+
+One gh login per host, each usable only in its own folder:
+
+| Folder | git identity | GitHub account (git + gh) |
+|---|---|---|
+| `~/Programming/Personal` | personal email | `github.com` (your personal user) only; work credentials switched off |
+| `~/Programming/Work` | work email | the enterprise host (`github.intuit.com`) only; personal credentials switched off |
+| anywhere else | machine default | work Mac: enterprise host; personal machine: `github.com` |
+
+`dotfiles-gh-login` logs in to each host (browser flow) and checks that `github.com` is your personal account. git asks gh for a token per host (`gh auth git-credential`). `~/.config/git/{personal,work}.gitconfig` reset the credential helpers per folder, so a personal repo cannot push with the work account and the reverse. In zsh, `GH_HOST` follows the folder, so `gh repo create` in Personal targets github.com and in Work the enterprise host.
+
 What counts as drift: managed files edited locally or not yet applied, packages declared but missing, packages or mise tools installed by hand, failures from the last apply, and a package manager that cannot be queried (reported with its cause and fix). Brew dependencies are never flagged: only `brew leaves --installed-on-request` is compared. Unapproved apps (Postman, JetBrains Toolbox) are listed for removal and never adopted. Details: [`docs/MANUAL.md`](docs/MANUAL.md).
 
 ### Machine-local overrides
@@ -468,6 +482,7 @@ Full guide: [`docs/TESTING.md`](docs/TESTING.md). Feature matrix: [`docs/TEST_PL
 | `dotfiles-doctor` | Interactive verify + safe fixes |
 | `dotfiles-init` | Re-init with echoed prompts + decision summary |
 | `dotfiles-sync` | Drift report with per-item fixes; `--fix` / `--adopt` / `--pr` |
+| `dotfiles-gh-login` | gh login per host (github.com personal + enterprise work); `--check` |
 | `dotfiles-auto-update` | Unattended weekly upgrade + sync check |
 
 ---

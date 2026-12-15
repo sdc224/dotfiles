@@ -123,9 +123,22 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
         self.assertIn("kubectl", render("work", ".config/mise/config.toml"))
         self.assertNotIn("kubectl", render("personal", ".config/mise/config.toml"))
 
-    def test_git_credential_helper_personal_only(self) -> None:
-        self.assertNotIn("gh auth git-credential", render("work", ".gitconfig"))
-        self.assertIn("gh auth git-credential", render("personal", ".gitconfig"))
+    def test_git_credential_helper_per_machine_host(self) -> None:
+        # Work machine: gh credentials for the enterprise host only (the
+        # default host is derived even for configs without work_github_host).
+        work = render("work", ".gitconfig")
+        self.assertIn('[credential "https://github.intuit.com"]', work)
+        self.assertNotIn('[credential "https://github.com"]', work)
+        personal = render("personal", ".gitconfig")
+        self.assertIn('[credential "https://github.com"]', personal)
+        self.assertNotIn("github.intuit.com", personal)
+
+    def test_folder_credentials_isolated(self) -> None:
+        p = render("work", ".config/git/personal.gitconfig")
+        self.assertIn("username = sdc224", p)  # default from .chezmoidata.toml
+        self.assertIn('[credential "https://github.intuit.com"]\n    helper =\n', p)
+        w = render("work", ".config/git/work.gitconfig")
+        self.assertIn('[credential "https://github.com"]\n    helper =\n', w)
 
     def test_zshrc_rancher_block_work_only(self) -> None:
         self.assertIn("RANCHER DESKTOP", render("work", ".zshrc"))
@@ -855,7 +868,8 @@ class AutoUpdateTest(unittest.TestCase):
             stub_bodies={
                 "uname": "echo Darwin",
                 "brew": 'if [ "$1" = upgrade ]; then exit 8; fi\nexit 0',
-                "dotfiles-sync": "exit 1",
+                # --check finds drift; --pr opens nothing (no PR URL printed).
+                "dotfiles-sync": 'if [ "$1" = --check ]; then exit 1; fi\nexit 0',
                 "osascript": 'printf "%s\\n" "$*" > "$HOME/notice"',
                 "gh": "exit 1",
                 "git": "exit 0",
@@ -934,6 +948,13 @@ class DoctorTest(unittest.TestCase):
         for name in ("mise", "starship", "git"):
             write_stub(bin_dir, name, "exit 0")
         write_stub(bin_dir, "gh", "exit 0" if gh_authed else "exit 1")
+        write_stub(
+            bin_dir,
+            "dotfiles-gh-login",
+            "echo '✓ github.com: tester'; exit 0"
+            if gh_authed
+            else "echo '✗ github.com: not logged in. fix: dotfiles-gh-login'; exit 1",
+        )
         write_stub(
             bin_dir,
             "launchctl",
