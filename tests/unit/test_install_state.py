@@ -250,6 +250,30 @@ class InstallStateTest(unittest.TestCase):
         ledger = (self.state / "ledger.tsv").read_text()
         self.assertIn(f"file\t{self.home}/.claude/CLAUDE.md\t", ledger)
 
+    def test_snapshot_covers_ide_support_and_local_but_skips_tool_trees(self) -> None:
+        ag = self.home / "Library/Application Support/Antigravity"
+        ag.mkdir(parents=True)
+        (self.home / ".local/share/mise").mkdir(parents=True)
+        proc = self.sh(
+            'mkdir -p "$STATE_DIR"; snapshot "$SNAP_BEFORE"; '
+            'mkdir -p "$HOME/Library/Application Support/Antigravity/User" '
+            '"$HOME/.local/libexec/dotfiles" "$HOME/.local/share/mise/installs/x"; '
+            'echo k > "$HOME/Library/Application Support/Antigravity/User/keybindings.json"; '
+            'ledger_new_since "$SNAP_BEFORE"'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ledger = (self.state / "ledger.tsv").read_text()
+        self.assertIn(f"file\t{ag}/User/keybindings.json\t", ledger)
+        self.assertIn(f"dir\t{self.home}/.local/libexec/dotfiles\t", ledger)
+        self.assertNotIn("mise/installs", ledger)
+
+    def test_brew_mode_file_is_ledgered(self) -> None:
+        proc = self.sh('mkdir -p "$STATE_DIR"; write_brew_mode user')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ledger = (self.state / "ledger.tsv").read_text()
+        self.assertIn(f"dir\t{self.home}/.config/dotfiles\t", ledger)
+        self.assertIn(f"file\t{self.home}/.config/dotfiles/brew.env\t", ledger)
+
     def test_uninstall_removes_created_folders_only_when_empty(self) -> None:
         self.state.mkdir(parents=True)
         empty = self.home / ".config/ide/sub"

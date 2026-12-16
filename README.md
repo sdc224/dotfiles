@@ -61,7 +61,7 @@ While it runs:
 
 ### Undo: `dotfiles-uninstall`
 
-The installer keeps a ledger (`~/.local/state/dotfiles/ledger.tsv`) of what it added: apps and formulae it installed (never ones that were already there), mise and its tools, zinit, chezmoi, the checkout, the Podman machine, and a backup of every file chezmoi replaced.
+The installer keeps a ledger (`~/.local/state/dotfiles/ledger.tsv`) of what it added: apps and formulae it installed (never ones that were already there), mise and its tools, zinit, chezmoi, the checkout, the Podman machine, and a backup of every file chezmoi replaced. It also records every file and folder that appeared during the dotfiles step under `~/.config`, `~/.local`, the AI tool folders and the editors' settings folders (VS Code, Cursor, Antigravity, Zed), so the undo removes those too; folders go only once they are empty. Data apps write later (shell history, caches outside mise) is left alone.
 
 ```bash
 dotfiles-uninstall                  # list what would be undone; changes nothing

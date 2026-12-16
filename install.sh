@@ -200,6 +200,8 @@ brew_shellenv() {
 clt_installed() { xcode-select -p >/dev/null 2>&1 && /usr/bin/git --version >/dev/null 2>&1; }
 
 write_brew_mode() {
+  [ -d "$HOME/.config/dotfiles" ] || ledger_add dir "$HOME/.config/dotfiles"
+  ledger_add file "$HOME/.config/dotfiles/brew.env"
   mkdir -p "$HOME/.config/dotfiles"
   printf 'DOTFILES_BREW_MODE=%s\n' "$1" >"$HOME/.config/dotfiles/brew.env"
 }
@@ -416,6 +418,7 @@ ensure_zinit() {
 ensure_chezmoi() {
   if have chezmoi; then return 0; fi
   step "Installing chezmoi into ~/.local/bin"
+  [ -d "$HOME/.local/bin" ] || ledger_add dir "$HOME/.local/bin"
   mkdir -p "$HOME/.local/bin"
   # Through mise first: prebuilt, checksummed, retried. get.chezmoi.io is the fallback.
   local bin=""
@@ -481,18 +484,25 @@ ledger_has() { awk -F'\t' -v k="$1" -v n="$2" '$1 == k && $2 == n { f = 1 } END 
 SNAP_BEFORE="$STATE_DIR/snapshot-before-apply"
 snapshot_roots() {
   local r
+  local as="$HOME/Library/Application Support"
   for r in "$HOME/.config" "$HOME/.cursor" "$HOME/.claude" "$HOME/.gemini" "$HOME/.codex" \
-    "$HOME/.local/bin" "$HOME/.local/opt" "$HOME/.local/share/applications" "$HOME/.docker" \
-    "$HOME/Library/LaunchAgents" "$HOME/Library/Application Support/Code/User" \
-    "$HOME/Library/Application Support/Cursor/User"; do
+    "$HOME/.local" "$HOME/.docker" "$HOME/Library/LaunchAgents" \
+    "$as/Code" "$as/Cursor" "$as/Antigravity" "$as/Antigravity IDE" "$as/Zed"; do
     [ -e "$r" ] && printf '%s\n' "$r"
   done
   return 0
 }
 snapshot() { # snapshot <out>: every path under the roots, sorted
-  local roots=()
+  local roots=() d="${XDG_DATA_HOME:-$HOME/.local/share}"
   while IFS= read -r r; do roots+=("$r"); done < <(snapshot_roots)
-  if [ "${#roots[@]}" -gt 0 ]; then find "${roots[@]}" 2>/dev/null | LC_ALL=C sort >"$1"; else : >"$1"; fi
+  if [ "${#roots[@]}" -eq 0 ]; then
+    : >"$1"
+    return 0
+  fi
+  # Big trees the ledger already removes whole are skipped (fast, no noise).
+  find "${roots[@]}" \( -path "$d/mise" -o -path "$d/zinit" -o -path "$d/chezmoi" \
+    -o -path "$STATE_DIR" -o -path "$HOME/.local/state" \) -prune -o -print 2>/dev/null |
+    LC_ALL=C sort >"$1"
 }
 # ledger_new_since <before>: record paths that did not exist in <before>.
 ledger_new_since() {
@@ -502,7 +512,8 @@ ledger_new_since() {
   snapshot "$now"
   while IFS= read -r p; do
     case "$p" in "$STATE_DIR"*) continue ;; esac
-    if [ -d "$p" ] && [ ! -L "$p" ]; then ledger_has dir "$p" || ledger_add dir "$p"
+    if [ -d "$p" ] && [ ! -L "$p" ]; then
+      ledger_has dir "$p" || ledger_add dir "$p"
     else ledger_has file "$p" || ledger_has backup "$p" || ledger_add file "$p"; fi
   done < <(LC_ALL=C comm -13 "$before" "$now")
   rm -f "$now" "$before"
@@ -669,18 +680,21 @@ uninstall_all() {
       backup)
         if [ "$UN_YES" = 1 ]; then
           rm -rf "$name" && mkdir -p "$(dirname "$name")" && cp -pR "$detail" "$name" && restored=$((restored + 1))
-        else info "would: restore $name"; fi ;;
+        else info "would: restore $name"; fi
+        ;;
       file)
         if [ "$UN_YES" = 1 ]; then
           { [ -e "$name" ] || [ -L "$name" ]; } && rm -f "$name" && removed=$((removed + 1))
-        else info "would: remove $name"; fi ;;
+        else info "would: remove $name"; fi
+        ;;
     esac
   done <<<"$plan"
   # Folders the install created, deepest first; only removed when empty.
   local dirs=0 d
   while IFS= read -r d; do
     [ -n "$d" ] || continue
-    if [ "$UN_YES" = 1 ]; then rmdir "$d" 2>/dev/null && dirs=$((dirs + 1))
+    if [ "$UN_YES" = 1 ]; then
+      rmdir "$d" 2>/dev/null && dirs=$((dirs + 1))
     else info "would: remove folder $d (if empty)"; fi
   done < <(awk -F'\t' '$1 == "dir" { print length($2) "\t" $2 }' <<<"$plan" | sort -rn | cut -f2-)
   [ "$UN_YES" = 1 ] && ok "files: $restored restored, $removed removed; $dirs empty folder(s) removed"
@@ -690,9 +704,11 @@ uninstall_all() {
   while IFS=$'\t' read -r kind name detail; do
     case "$kind" in
       chezmoi-source)
-        if [ -L "$name" ]; then info "keeping $name (a symlink to your own checkout)"
-        else un_do "remove the dotfiles checkout $name" rm -rf "$name"; fi ;;
-      mise) un_do "remove mise and every tool it installed" rm -rf "$name" "$data/mise" "$HOME/.cache/mise" ;;
+        if [ -L "$name" ]; then
+          info "keeping $name (a symlink to your own checkout)"
+        else un_do "remove the dotfiles checkout $name" rm -rf "$name"; fi
+        ;;
+      mise) un_do "remove mise and every tool it installed" rm -rf "$name" "$data/mise" "$HOME/.cache/mise" "$HOME/Library/Caches/mise" ;;
       chezmoi-bin) un_do "remove chezmoi" rm -f "$name" ;;
       zinit) un_do "remove zinit and shell plugins" rm -rf "$name" ;;
     esac
@@ -743,7 +759,8 @@ uninstall_main() {
       -h | --help)
         echo "usage: dotfiles-uninstall [--yes] [--homebrew]"
         echo "  Lists what the dotfiles installer added; --yes removes it and restores replaced files."
-        return 0 ;;
+        return 0
+        ;;
       *) die "Unknown option: $a" "Use: dotfiles-uninstall [--yes] [--homebrew]" ;;
     esac
   done
@@ -796,10 +813,14 @@ main() {
   if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
     step "Plan (DOTFILES_CHECK=1, nothing changed)"
     if [ "$HOST_OS" = "Darwin" ]; then
-      if have brew || [ -x "$HOST_BREW_PREFIX/bin/brew" ]; then info "Homebrew: present"
-      elif [ "$HOST_ADMIN" = 1 ]; then info "Homebrew: install into $HOST_BREW_PREFIX (official installer; it asks for your password)"
-      elif clt_installed; then info "Homebrew: per-user install into ~/.homebrew (not admin)"
-      else info "Homebrew: skipped (not admin, no Xcode CLT); GUI apps reported for manual install"
+      if have brew || [ -x "$HOST_BREW_PREFIX/bin/brew" ]; then
+        info "Homebrew: present"
+      elif [ "$HOST_ADMIN" = 1 ]; then
+        info "Homebrew: install into $HOST_BREW_PREFIX (official installer; it asks for your password)"
+      elif clt_installed; then
+        info "Homebrew: per-user install into ~/.homebrew (not admin)"
+      else
+        info "Homebrew: skipped (not admin, no Xcode CLT); GUI apps reported for manual install"
       fi
     fi
     info "mise: $(have mise && echo present || echo 'install into ~/.local/bin')"
@@ -846,7 +867,7 @@ apply_dotfiles() {
   [ -n "${DOTFILES_PROFILE:-}" ] && args+=(--promptChoice "Machine profile=$DOTFILES_PROFILE")
   # Fresh Macs ship a /usr/bin/git stub that only opens the CLT dialog.
   if [ "$HOST_OS" = "Darwin" ] && ! have git && ! clt_installed; then args+=(--use-builtin-git=true); fi
-  export DOTFILES_INSTALLER=1   # bootstrap hook skips the repeated host report
+  export DOTFILES_INSTALLER=1 # bootstrap hook skips the repeated host report
   info "Source: $repo"
   local in=/dev/null
   if tty_available; then
