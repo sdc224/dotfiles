@@ -858,6 +858,22 @@ backup_targets() {
   return 0
 }
 
+# `chezmoi init` never updates a checkout that is already there, so a second
+# run would apply the scripts from the first attempt. Pull it first; a
+# symlinked checkout is someone's working copy and is left alone.
+refresh_source() { # refresh_source <src> <init args...>
+  local src="$1" up=(update --apply=false --no-tty)
+  shift
+  [ -L "$src" ] && return 0
+  [ -d "$src/.git" ] || return 0
+  case " $* " in *" --use-builtin-git=true "*) up+=(--use-builtin-git=true) ;; esac
+  if chezmoi "${up[@]}" </dev/null; then
+    info "Updated the dotfiles checkout from an earlier run"
+  else
+    warn "Could not update $src (offline or local changes); applying it as it is. DOTFILES_FRESH=1 starts clean."
+  fi
+}
+
 apply_dotfiles() {
   local repo="${DOTFILES_REPO:-https://github.com/sdc224/dotfiles.git}"
   local src="${XDG_DATA_HOME:-$HOME/.local/share}/chezmoi" new_src=0
@@ -880,6 +896,7 @@ apply_dotfiles() {
   fi
   chezmoi "${args[@]}" "$repo" <"$in"
   [ "$new_src" = 1 ] && ledger_add chezmoi-source "$src"
+  [ "$new_src" = 1 ] || refresh_source "$src" "${args[@]}"
   backup_targets
   snapshot "$SNAP_BEFORE"
   local rc=0
