@@ -212,13 +212,16 @@ class IdeKeysTemplateTest(unittest.TestCase):
         self.assertNotIn("IntelliJ", text)
         self.assertNotIn("install_intellij", text)
 
-    def test_deploys_to_code_cursor_antigravity(self) -> None:
+    def test_deploys_to_code_grok_build_antigravity(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")
-        self.assertIn('APPS=("Code" "Cursor")', text)
+        # Grok Build is labelled as itself but still reads Cursor's folder.
+        self.assertIn('APPS=("VS Code|Code" "Grok Build|Cursor")', text)
         gate = text.index("{{- if not .is_work }}")
-        self.assertLess(gate, text.index('APPS+=("Antigravity IDE" "Antigravity")'))
+        self.assertLess(gate, text.index('APPS+=("Antigravity IDE|Antigravity IDE"'))
         self.assertNotIn("Windsurf", text)
-        self.assertIn("$BASE/$app/User", text)
+        self.assertIn('dest="$BASE/${entry#*|}/User"', text)
+        self.assertIn('echo "ide-keys: ✓ $label"', text)
+        self.assertNotIn('ide-keys: ✓ $app"', text)
 
     def test_picks_generated_file_per_os(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")
