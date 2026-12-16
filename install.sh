@@ -5,7 +5,7 @@
 #
 # Run it as your normal user. Never with sudo: Homebrew refuses to run as root
 # and every file would end up owned by root. When admin rights are needed
-# (Homebrew's /opt/homebrew, dnf) this script asks for your password once.
+# (Homebrew's /opt/homebrew, dnf) you are asked for your password.
 #
 # Environment overrides:
 #   DOTFILES_REPO     git URL or local path   (default: sdc224/dotfiles on GitHub)
@@ -203,18 +203,31 @@ write_brew_mode() {
   printf 'DOTFILES_BREW_MODE=%s\n' "$1" >"$HOME/.config/dotfiles/brew.env"
 }
 
+# Why the system install failed, for the root-cause message: sudo or installer.
+BREW_FAIL=""
 install_brew_system() {
   step "Installing Homebrew into $HOST_BREW_PREFIX (official installer)"
-  if ! sudo_prime "Homebrew creates $HOST_BREW_PREFIX and installs Xcode Command Line Tools"; then
-    return 1
-  fi
-  # With a cached sudo ticket the installer's own `sudo -n` checks pass, so
-  # NONINTERACTIVE is safe and it no longer fails with "Need sudo access".
-  local tmp
+  local tmp rc
   tmp="$(mktemp -d)"
   fetch https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh "$tmp/brew.sh"
-  NONINTERACTIVE=1 /bin/bash "$tmp/brew.sh"
-  local rc=$?
+  if tty_available; then
+    # Same as the Homebrew docs: interactive, so the installer asks for the
+    # password itself whenever it needs sudo. A cached sudo ticket is not
+    # enough: managed Macs often keep none (timestamp_timeout=0 or a privilege
+    # manager), and NONINTERACTIVE then fails with "Insufficient permissions".
+    info "Homebrew's installer asks for your login password and for RETURN to continue."
+    /bin/bash "$tmp/brew.sh" <"${DOTFILES_TTY:-/dev/tty}"
+    rc=$?
+    [ "$rc" -eq 0 ] || BREW_FAIL=installer
+  elif sudo_prime "Homebrew creates $HOST_BREW_PREFIX and installs Xcode Command Line Tools"; then
+    # No terminal: only works when sudo needs no password (CI, cached ticket).
+    NONINTERACTIVE=1 /bin/bash "$tmp/brew.sh"
+    rc=$?
+    [ "$rc" -eq 0 ] || BREW_FAIL=installer
+  else
+    BREW_FAIL=sudo
+    rc=1
+  fi
   rm -rf "$tmp"
   return "$rc"
 }
@@ -263,9 +276,14 @@ ensure_brew() {
         ok "Homebrew installed at $(brew --prefix)"
         return 0
       fi
-      warn "Root cause: your account is in the admin group but sudo did not work."
-      warn "Common reasons: wrong password, or an endpoint privilege manager"
-      warn "(e.g. CyberArk EPM / Jamf) that requires just-in-time elevation."
+      if [ "$BREW_FAIL" = sudo ]; then
+        warn "Root cause: you are an admin, but sudo needs a password and no terminal is attached to ask."
+        warn "Run the install from a terminal, or install Homebrew first (https://brew.sh), then re-run."
+      else
+        warn "Root cause: Homebrew's own installer failed (its error is just above)."
+        warn "If it says 'Insufficient permissions' or 'Need sudo access', a privilege manager"
+        warn "(e.g. CyberArk EPM / Jamf) may need just-in-time elevation first."
+      fi
       [ "$mode" = "system" ] && die "System Homebrew install failed (DOTFILES_BREW=system)." \
         "Request admin elevation (Self Service / IT), then re-run." \
         "Or re-run with DOTFILES_BREW=user to install Homebrew in ~/.homebrew without admin."
@@ -429,7 +447,7 @@ main() {
     step "Plan (DOTFILES_CHECK=1, nothing changed)"
     if [ "$HOST_OS" = "Darwin" ]; then
       if have brew || [ -x "$HOST_BREW_PREFIX/bin/brew" ]; then info "Homebrew: present"
-      elif [ "$HOST_ADMIN" = 1 ]; then info "Homebrew: install into $HOST_BREW_PREFIX (asks for your password once)"
+      elif [ "$HOST_ADMIN" = 1 ]; then info "Homebrew: install into $HOST_BREW_PREFIX (official installer; it asks for your password)"
       elif clt_installed; then info "Homebrew: per-user install into ~/.homebrew (not admin)"
       else info "Homebrew: skipped (not admin, no Xcode CLT); GUI apps reported for manual install"
       fi

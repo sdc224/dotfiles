@@ -48,7 +48,7 @@ What it does, in order, stopping with the **root cause and the fix** if anything
 
 1. **Detects the host:** OS and version, CPU, Apple Silicon vs Intel Mac (native Homebrew prefix `/opt/homebrew` vs `/usr/local`), Rosetta-translated shells, admin vs standard user.
 2. **Preflight:** refuses to run as root, refuses a Rosetta shell on Apple Silicon (it would install Intel Homebrew), checks network/proxy and macOS version.
-3. **Homebrew (macOS):** admin users get the official install in the native prefix; the password is asked once up front, so the installer no longer dies with "Need sudo access". If sudo is blocked (e.g. an endpoint privilege manager) or you are not admin, it falls back to a per-user Homebrew in `~/.homebrew` (apps go to `~/Applications`). Force a mode with `DOTFILES_BREW=system|user|none`.
+3. **Homebrew (macOS):** admin users get the official installer in the native prefix, run interactively exactly as the Homebrew docs say, so it asks for your password itself (managed Macs often keep no sudo ticket, which made the non-interactive install fail with "Insufficient permissions"). If it fails (e.g. an endpoint privilege manager) or you are not admin, it falls back to a per-user Homebrew in `~/.homebrew` (apps go to `~/Applications`). Force a mode with `DOTFILES_BREW=system|user|none`.
 4. **Linux:** base packages via dnf/apt (password asked once).
 5. **mise** (all CLIs and runtimes, per-user, no admin), **chezmoi**, then `chezmoi init --apply`.
 
@@ -415,7 +415,7 @@ Checks profile, chezmoi install/source/drift, mise, package backends, scheduler 
 | Personal repo commits with the work email | Clone under `~/Programming/Personal` (`gclone`), or run `dotfiles-init`. Doctor checks this. |
 | `permission denied` on `chezmoi.toml` | Leftover unreadable `~/.config/chezmoi` (ownership/ACL). `ls -la ~/.config/chezmoi`, fix ownership or move it aside, then re-init. |
 | Bootstrap: `python3 still lacks tomllib` | Fixed by putting `mise where python@latest`/bin on PATH after install. Pull latest + `chezmoi apply -v`. |
-| Homebrew: "Need sudo access" / not admin | Re-run `install.sh` (asks for the password up front). Not admin or sudo blocked by EPM: it falls back to `~/.homebrew` automatically; force with `DOTFILES_BREW=user`. |
+| Homebrew: "Need sudo access" / "Insufficient permissions" / not admin | Re-run `install.sh` from a terminal (Homebrew's installer asks for the password itself), or install Homebrew by hand from brew.sh and re-run. Not admin or sudo blocked by EPM: it falls back to `~/.homebrew` automatically; force with `DOTFILES_BREW=user`. |
 | `sudo install.sh` / "Don't run this as root" | Never run with sudo. Run as yourself; it asks for the password when needed. |
 | Intel Homebrew on an Apple Silicon Mac | The shell ran under Rosetta. Open a native terminal; doctor flags both cases. |
 | Python `CERTIFICATE_VERIFY_FAILED ... Basic Constraints` | TLS-inspecting corporate proxy vs Python 3.13+ strict checks. Repo tools use curl (OS trust store); for your own scripts set `SSL_CERT_FILE` to the corporate bundle. |
