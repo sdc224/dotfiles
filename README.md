@@ -50,7 +50,26 @@ What it does, in order, stopping with the **root cause and the fix** if anything
 2. **Preflight:** refuses to run as root, refuses a Rosetta shell on Apple Silicon (it would install Intel Homebrew), checks network/proxy and macOS version.
 3. **Homebrew (macOS):** admin users get the official installer in the native prefix, run interactively exactly as the Homebrew docs say, so it asks for your password itself (managed Macs often keep no sudo ticket, which made the non-interactive install fail with "Insufficient permissions"). If it fails (e.g. an endpoint privilege manager) or you are not admin, it falls back to a per-user Homebrew in `~/.homebrew` (apps go to `~/Applications`). Force a mode with `DOTFILES_BREW=system|user|none`.
 4. **Linux:** base packages via dnf/apt (password asked once).
-5. **mise** (all CLIs and runtimes, per-user, no admin), **chezmoi**, then `chezmoi init --apply`.
+5. **mise** (all CLIs and runtimes, per-user, no admin), **chezmoi**, then `chezmoi init`, a backup of every file it will replace, and `chezmoi apply`.
+
+While it runs:
+
+- **Progress:** numbered steps (`[3/6] Python for the manifests`) with the time each took. App downloads run in parallel with Homebrew's own output, and every 20 s a line says what is downloading and how far it got, or warns when no bytes arrived for 90 s (network, VPN, proxy).
+- **Stays awake:** `caffeinate` (macOS) or `systemd-inhibit` (Linux) blocks sleep until the run ends. On battery, keep the lid open.
+- **Log:** the whole run is also written to `~/.local/state/dotfiles/install-<time>.log`, and each step to `~/.local/state/dotfiles/journal`.
+- **Stopped midway** (sleep, closed terminal, power): the next run says which step it stopped in and where its log is, then asks **[R]esume** (finished steps are skipped) or **[F]resh** (undo what it installed, then start over). `DOTFILES_FRESH=1` picks fresh without asking.
+
+### Undo: `dotfiles-uninstall`
+
+The installer keeps a ledger (`~/.local/state/dotfiles/ledger.tsv`) of what it added: apps and formulae it installed (never ones that were already there), mise and its tools, zinit, chezmoi, the checkout, the Podman machine, and a backup of every file chezmoi replaced.
+
+```bash
+dotfiles-uninstall                  # list what would be undone; changes nothing
+dotfiles-uninstall --yes            # undo it: remove what was added, restore replaced files
+dotfiles-uninstall --yes --homebrew # also remove Homebrew, if the installer added it
+```
+
+Machines set up before the ledger existed get an inferred list (apps the package step marked "installed", files chezmoi manages); their replaced files cannot be restored, and the dry run says so. Without the dotfiles checkout, run it from GitHub: `bash -c "$(curl -fsSL https://raw.githubusercontent.com/sdc224/dotfiles/main/install.sh)" _ uninstall`.
 
 Dry run (prints the host report and plan, changes nothing):
 
@@ -93,6 +112,7 @@ dotfiles-sync --check   # expect clean
 | `chezmoi update -v` | Pull latest + re-converge packages/mise/configs |
 | `dotfiles-doctor` | Interactive health check; fixes safe issues |
 | `dotfiles-init` | Re-run init prompts with echo + summary, then apply |
+| `dotfiles-uninstall [--yes]` | Undo the install: remove what it added, restore replaced files |
 | `mise upgrade` | Bump all mise-owned tools |
 | `reload` | Restart the shell (`exec zsh`) |
 
@@ -416,6 +436,8 @@ Checks profile, chezmoi install/source/drift, mise, package backends, scheduler 
 | `permission denied` on `chezmoi.toml` | Leftover unreadable `~/.config/chezmoi` (ownership/ACL). `ls -la ~/.config/chezmoi`, fix ownership or move it aside, then re-init. |
 | Bootstrap: `python3 still lacks tomllib` | Fixed by putting `mise where python@latest`/bin on PATH after install. Pull latest + `chezmoi apply -v`. |
 | Homebrew: "Need sudo access" / "Insufficient permissions" / not admin | Re-run `install.sh` from a terminal (Homebrew's installer asks for the password itself), or install Homebrew by hand from brew.sh and re-run. Not admin or sudo blocked by EPM: it falls back to `~/.homebrew` automatically; force with `DOTFILES_BREW=user`. |
+| Install stopped midway (sleep, closed terminal) | Re-run the same command: it names the step it stopped in and the log, then offers resume or fresh. Logs: `~/.local/state/dotfiles/install-*.log`. |
+| Install looks stuck | Watch the `… downloading <app>: N MB` lines; `! no bytes for 90s` means the network or proxy stalled. Ctrl+C and re-run resumes (Homebrew continues partial downloads). |
 | `sudo install.sh` / "Don't run this as root" | Never run with sudo. Run as yourself; it asks for the password when needed. |
 | Intel Homebrew on an Apple Silicon Mac | The shell ran under Rosetta. Open a native terminal; doctor flags both cases. |
 | Python `CERTIFICATE_VERIFY_FAILED ... Basic Constraints` | TLS-inspecting corporate proxy vs Python 3.13+ strict checks. Repo tools use curl (OS trust store); for your own scripts set `SSL_CERT_FILE` to the corporate bundle. |

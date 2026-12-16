@@ -247,3 +247,15 @@ class IdeKeysTemplateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ZinitIceTest(unittest.TestCase):
+    def test_wait_ice_suffix_is_a_b_or_c(self) -> None:
+        # zinit warns "invalid suffix letter" for anything else (seen: 0d/0e/0f).
+        import re
+
+        text = (REPO / "dot_zshrc.tmpl").read_text()
+        waits = re.findall(r'wait"(\d+)([a-z]?)"', text)
+        self.assertTrue(waits)
+        for _, suffix in waits:
+            self.assertIn(suffix, ("", "a", "b", "c"))

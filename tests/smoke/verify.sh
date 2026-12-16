@@ -120,7 +120,6 @@ verify_macos_common() {
   # report, which counts apps already installed outside Homebrew.
   local cask
   for cask in ghostty visual-studio-code zed grok-build-app grok-build \
-    antigravity antigravity-ide antigravity-cli \
     font-jetbrains-mono-nerd-font font-meslo-lg-nerd-font; do
     assert_report_ok cask "$cask"
   done
@@ -159,7 +158,11 @@ verify_linux_personal() {
 }
 
 verify_macos_personal() {
-  # personal.toml is empty: the work overlay must not leak
+  # personal.toml adds Antigravity; the work overlay must not leak
+  local cask
+  for cask in antigravity antigravity-ide antigravity-cli; do
+    assert_report_ok cask "$cask"
+  done
   assert_no_brew_formula mysql
   assert_missing "kubectl work-only" kubectl
   assert_no_path "$HOME/Programming/Work"
@@ -201,6 +204,10 @@ verify_linux_work() {
 }
 
 verify_macos_work() {
+  local cask
+  for cask in antigravity antigravity-ide antigravity-cli; do
+    assert_no_brew_cask "$cask"
+  done
   assert_version "kubectl (work mise)" kubectl version --client
   assert_version "aws (work mise)" aws --version
   assert_file "$HOME/Programming/Work"

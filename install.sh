@@ -170,7 +170,8 @@ sudo_prime() {
     sleep 50
   done) &
   _SUDO_KEEPALIVE_PID=$!
-  trap '[ -n "$_SUDO_KEEPALIVE_PID" ] && kill "$_SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
+  # The installer's own EXIT trap (run_exit) stops it; elsewhere, set one here.
+  [ -n "$RUN_ID" ] || trap '[ -n "$_SUDO_KEEPALIVE_PID" ] && kill "$_SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 }
 
 # ---------------------------------------------------------------------------
@@ -273,6 +274,7 @@ ensure_brew() {
     if [ "$HOST_ADMIN" = 1 ]; then
       if install_brew_system && brew_shellenv; then
         write_brew_mode system
+        ledger_add homebrew "$HOST_BREW_PREFIX"
         ok "Homebrew installed at $(brew --prefix)"
         return 0
       fi
@@ -297,6 +299,7 @@ ensure_brew() {
   fi
   if install_brew_user && brew_shellenv; then
     write_brew_mode user
+    ledger_add homebrew "$HOME/.homebrew"
     ok "Homebrew installed at ~/.homebrew (casks go to ~/Applications)"
     return 0
   fi
@@ -376,6 +379,7 @@ ensure_mise() {
       die "mise installer failed." "Cause: see the lines above." "Re-run; or install by hand: curl https://mise.run | sh"
     }
     rm -rf "$tmp"
+    ledger_add mise "$HOME/.local/bin/mise"
   fi
   have mise || die "mise did not install into ~/.local/bin." "Check the output above; try: curl https://mise.run | sh"
   ok "mise $(mise --version 2>/dev/null | awk '{print $1}')"
@@ -402,6 +406,7 @@ ensure_zinit() {
   have git || return 0
   mkdir -p "$(dirname "$zinit_home")"
   if git clone -q --depth 1 https://github.com/zdharma-continuum/zinit.git "$zinit_home"; then
+    ledger_add zinit "$(dirname "$zinit_home")"
     ok "zinit installed"
   else
     warn "zinit clone failed (shell plugins load on next run)"
@@ -428,6 +433,7 @@ ensure_chezmoi() {
   fi
   hash -r
   have chezmoi || die "chezmoi install failed." "Re-run; or by hand: mise use -g chezmoi@latest"
+  ledger_add chezmoi-bin "$HOME/.local/bin/chezmoi"
   ok "chezmoi $(chezmoi --version 2>/dev/null | awk '{print $3}' | tr -d ,)"
 }
 
@@ -439,8 +445,306 @@ bootstrap_primitives() {
   ensure_zinit
 }
 
-main() {
+# ---------------------------------------------------------------------------
+# Run state: log, step journal, ledger, keep-awake.
+#   ~/.local/state/dotfiles/install-<time>.log  full output of each run
+#   ~/.local/state/dotfiles/journal              one line per step start/done
+#   ~/.local/state/dotfiles/ledger.tsv           what this installer added
+#   ~/.local/state/dotfiles/backup/<time>/       files chezmoi replaced
+# A run killed hard (sleep, SIGKILL, power) leaves a step started but not
+# done; the next run says where it stopped and offers resume or fresh.
+# ---------------------------------------------------------------------------
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+JOURNAL="$STATE_DIR/journal"
+LEDGER="$STATE_DIR/ledger.tsv"
+RUN_ID=""
+RUN_LOG=""
+CURRENT_STEP=""
+STEP_NO=0
+STEP_TOTAL=0
+
+journal() { printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "${2:-}" >>"$JOURNAL"; }
+
+# ledger_add <kind> <name> [detail]: record something this installer created.
+ledger_add() {
+  mkdir -p "$STATE_DIR"
+  local line
+  line="$(printf '%s\t%s\t%s' "$1" "$2" "${3:-}")"
+  grep -qxF "$line" "$LEDGER" 2>/dev/null || printf '%s\n' "$line" >>"$LEDGER"
+}
+ledger_has() { awk -F'\t' -v k="$1" -v n="$2" '$1 == k && $2 == n { f = 1 } END { exit !f }' "$LEDGER" 2>/dev/null; }
+
+# last_run_state: prints "<started-epoch>\t<step>\t<log>" when the previous
+# run did not finish, nothing when it did (or there was none).
+last_run_state() {
+  [ -f "$JOURNAL" ] || return 0
+  awk -F'\t' '
+    $2 == "run"      { t = $1; lg = $3; n = 0; fin = 0 }
+    $2 == "start"    { s[++n] = $3 }
+    $2 == "done"     { if (n > 0 && s[n] == $3) n-- }
+    $2 == "finished" { fin = 1 }
+    END { if (t != "" && !fin) printf "%s\t%s\t%s\n", t, (n == 0 ? "start-up" : s[n]), lg }
+  ' "$JOURNAL"
+}
+
+run_start() {
+  mkdir -p "$STATE_DIR"
+  RUN_ID="$(date +%Y%m%d-%H%M%S)"
+  RUN_LOG="$STATE_DIR/install-$RUN_ID.log"
+  # Everything from here is also written to the log, so a run that dies
+  # (closed terminal, sleep) still leaves the full output behind.
+  exec > >(tee -a "$RUN_LOG") 2>&1
+  journal run "$RUN_LOG"
+  trap 'run_exit $?' EXIT
+}
+
+run_exit() {
+  local rc="$1"
+  [ -n "${_AWAKE_PID:-}" ] && kill "$_AWAKE_PID" 2>/dev/null
+  [ -n "${_SUDO_KEEPALIVE_PID:-}" ] && kill "$_SUDO_KEEPALIVE_PID" 2>/dev/null
+  if [ "$rc" -eq 0 ]; then
+    journal finished
+  else
+    journal failed "${CURRENT_STEP:-start-up} (exit $rc)"
+    printf '\n    Stopped during: %s. Full log: %s\n' "${CURRENT_STEP:-start-up}" "$RUN_LOG" >&2
+    printf '    Re-run the same command to resume, or with DOTFILES_FRESH=1 to undo and start over.\n' >&2
+  fi
+}
+
+# phase <label> <function>: numbered step, journalled, timed.
+phase() {
+  local label="$1" t0
+  shift
+  STEP_NO=$((STEP_NO + 1))
+  CURRENT_STEP="$label"
+  journal start "$label"
+  step "[$STEP_NO/$STEP_TOTAL] $label"
+  t0="$(date +%s)"
+  "$@"
+  journal "done" "$label"
+  info "($label: $(($(date +%s) - t0))s)"
+}
+
+# Keep the machine awake for the whole run: sleep killed a first install
+# midway. caffeinate needs no admin; closing the lid on battery still sleeps.
+_AWAKE_PID=""
+keep_awake() {
+  if [ "$HOST_OS" = Darwin ] && have caffeinate; then
+    caffeinate -dims -w $$ &
+    _AWAKE_PID=$!
+    info "Keeping this Mac awake until the install ends (on battery, keep the lid open)."
+  elif have systemd-inhibit; then
+    systemd-inhibit --what=idle:sleep --who=dotfiles --why="installing dotfiles" \
+      --mode=block sleep 86400 >/dev/null 2>&1 &
+    _AWAKE_PID=$!
+    info "Blocking sleep until the install ends."
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Uninstall: remove only what the ledger says this installer added, restore
+# the files chezmoi replaced. Dry run unless --yes. Machines set up before
+# the ledger existed get an inferred list (report.tsv + chezmoi managed).
+# ---------------------------------------------------------------------------
+UN_YES=0
+UN_HOMEBREW=0
+un_do() { # un_do <description> <cmd...>
+  local what="$1"
+  shift
+  if [ "$UN_YES" = 1 ]; then
+    if "$@" >/dev/null 2>&1; then ok "$what"; else warn "could not: $what (run: $*)"; fi
+  else
+    info "would: $what"
+  fi
+}
+
+# Build the list of things to undo: the ledger, or an inferred one.
+uninstall_plan() {
+  if [ -s "$LEDGER" ]; then
+    cat "$LEDGER"
+    return 0
+  fi
+  # No ledger: set up by an older installer. Only rows the dispatcher marked
+  # "installed" were installed by it ("present" ones were already there).
+  local report="$STATE_DIR/report.tsv" src
+  if [ -f "$report" ]; then
+    awk -F'\t' '$1 == "ok" && $4 == "installed" && ($2 == "brew" || $2 == "cask") {
+      printf "%s\t%s\tinferred\n", ($2 == "brew" ? "formula" : "cask"), $3 }' "$report"
+  fi
+  src="${XDG_DATA_HOME:-$HOME/.local/share}/chezmoi"
+  if [ -d "$src" ] && [ ! -L "$src" ]; then printf 'chezmoi-source\t%s\tinferred\n' "$src"; fi
+  if have chezmoi; then
+    chezmoi managed --path-style absolute --include files,symlinks 2>/dev/null |
+      while IFS= read -r f; do printf 'file\t%s\tinferred\n' "$f"; done
+  fi
+  [ -x "$HOME/.local/bin/mise" ] && printf 'mise\t%s\tinferred\n' "$HOME/.local/bin/mise"
+  [ -L "$HOME/.local/bin/chezmoi" ] || [ -x "$HOME/.local/bin/chezmoi" ] &&
+    printf 'chezmoi-bin\t%s\tinferred\n' "$HOME/.local/bin/chezmoi"
+  [ -d "${XDG_DATA_HOME:-$HOME/.local/share}/zinit" ] &&
+    printf 'zinit\t%s\tinferred\n' "${XDG_DATA_HOME:-$HOME/.local/share}/zinit"
+  return 0
+}
+
+uninstall_all() {
+  local plan kind name detail inferred=0
+  plan="$(uninstall_plan)"
+  if [ -z "$plan" ]; then
+    ok "Nothing to undo: no ledger and no dotfiles found."
+    return 0
+  fi
+  grep -q $'\tinferred$' <<<"$plan" && inferred=1
+  if [ "$UN_YES" = 1 ]; then step "Undoing the dotfiles install"; else step "Undo plan (dry run; nothing changes without --yes)"; fi
+  if [ "$inferred" = 1 ]; then
+    warn "No ledger (installed by an older version): this list is inferred."
+    warn "Files it lists are removed, not restored: their earlier versions were not backed up."
+  fi
+  brew_shellenv 2>/dev/null || true
+
+  # 1. Background jobs and VMs first, while their tools still exist.
+  if [ "$HOST_OS" = Darwin ]; then
+    if launchctl print "gui/$(id -u)/com.dotfiles.update" >/dev/null 2>&1; then
+      un_do "stop the weekly update job" launchctl bootout "gui/$(id -u)/com.dotfiles.update"
+    fi
+  elif have systemctl && systemctl --user is-enabled dotfiles-update.timer >/dev/null 2>&1; then
+    un_do "stop the weekly update timer" systemctl --user disable --now dotfiles-update.timer
+  fi
+  while IFS=$'\t' read -r kind name detail; do
+    [ "$kind" = podman-machine ] || continue
+    have podman && un_do "remove Podman machine $name (its containers and images)" podman machine rm -f "$name"
+  done <<<"$plan"
+
+  # 2. Apps and formulae this installer added (never ones that were there).
+  local casks=() formulae=()
+  while IFS=$'\t' read -r kind name detail; do
+    case "$kind" in cask) casks+=("$name") ;; formula) formulae+=("$name") ;; esac
+  done <<<"$plan"
+  if have brew; then
+    [ "${#casks[@]}" -gt 0 ] && un_do "uninstall apps: ${casks[*]}" brew uninstall --cask --force "${casks[@]}"
+    [ "${#formulae[@]}" -gt 0 ] && un_do "uninstall formulae: ${formulae[*]}" brew uninstall --force "${formulae[@]}"
+    [ "${#formulae[@]}" -gt 0 ] && un_do "remove unused dependencies" brew autoremove
+  fi
+
+  # 3. Files: restore what chezmoi replaced, remove what it created.
+  local restored=0 removed=0
+  while IFS=$'\t' read -r kind name detail; do
+    case "$kind" in
+      backup)
+        if [ "$UN_YES" = 1 ]; then
+          rm -rf "$name" && mkdir -p "$(dirname "$name")" && cp -pR "$detail" "$name" && restored=$((restored + 1))
+        else info "would: restore $name"; fi ;;
+      file)
+        if [ "$UN_YES" = 1 ]; then
+          { [ -e "$name" ] || [ -L "$name" ]; } && rm -f "$name" && removed=$((removed + 1))
+        else info "would: remove $name"; fi ;;
+    esac
+  done <<<"$plan"
+  [ "$UN_YES" = 1 ] && ok "files: $restored restored, $removed removed"
+
+  # 4. Tools and checkouts this installer put in place.
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  while IFS=$'\t' read -r kind name detail; do
+    case "$kind" in
+      chezmoi-source)
+        if [ -L "$name" ]; then info "keeping $name (a symlink to your own checkout)"
+        else un_do "remove the dotfiles checkout $name" rm -rf "$name"; fi ;;
+      mise) un_do "remove mise and every tool it installed" rm -rf "$name" "$data/mise" "$HOME/.cache/mise" ;;
+      chezmoi-bin) un_do "remove chezmoi" rm -f "$name" ;;
+      zinit) un_do "remove zinit and shell plugins" rm -rf "$name" ;;
+    esac
+  done <<<"$plan"
+  if [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/chezmoi" ]; then
+    un_do "remove chezmoi's config and state" rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/chezmoi"
+  fi
+
+  # 5. Homebrew itself: only when asked and only if this installer added it.
+  if [ "$UN_HOMEBREW" = 1 ]; then
+    local prefix
+    prefix="$(awk -F'\t' '$1 == "homebrew" { print $2 }' <<<"$plan" | tail -1)"
+    if [ -z "$prefix" ]; then
+      warn "Homebrew kept: no record that this installer added it."
+    elif [ "$UN_YES" = 1 ]; then
+      local tmp
+      tmp="$(mktemp -d)"
+      fetch https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh "$tmp/u.sh"
+      info "Homebrew's uninstaller asks for your password."
+      /bin/bash "$tmp/u.sh" --path="$prefix" <"${DOTFILES_TTY:-/dev/tty}" || warn "Homebrew uninstall failed; see above"
+      rm -rf "$tmp"
+    else
+      info "would: uninstall Homebrew from $prefix (its official uninstaller)"
+    fi
+  elif grep -q $'^homebrew\t' <<<"$plan"; then
+    info "Homebrew kept (it is reused on reinstall; add --homebrew to remove it too)."
+  fi
+
+  if [ "$UN_YES" = 1 ]; then
+    local keep
+    keep="$STATE_DIR/undone-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$keep"
+    for f in "$LEDGER" "$JOURNAL" "$STATE_DIR/report.tsv"; do [ -f "$f" ] && mv "$f" "$keep/"; done
+    ok "Undone. Ledger, journal and report kept in $keep"
+  else
+    info ""
+    info "Nothing changed. To do it: dotfiles-uninstall --yes   (add --homebrew to remove Homebrew too)"
+  fi
+}
+
+uninstall_main() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --yes | -y) UN_YES=1 ;;
+      --homebrew) UN_HOMEBREW=1 ;;
+      uninstall) ;;
+      -h | --help)
+        echo "usage: dotfiles-uninstall [--yes] [--homebrew]"
+        echo "  Lists what the dotfiles installer added; --yes removes it and restores replaced files."
+        return 0 ;;
+      *) die "Unknown option: $a" "Use: dotfiles-uninstall [--yes] [--homebrew]" ;;
+    esac
+  done
   detect_host
+  uninstall_all
+}
+
+# Before installing: say where the last run stopped; resume, or undo first.
+resume_or_fresh() {
+  local last t step log answer=""
+  last="$(last_run_state)"
+  if [ "${DOTFILES_FRESH:-0}" = 1 ]; then
+    answer=f
+  elif [ -n "$last" ]; then
+    IFS=$'\t' read -r t step log <<<"$last"
+    warn "The last install ($(date -r "$t" '+%d %b %H:%M' 2>/dev/null || date -d "@$t" '+%d %b %H:%M' 2>/dev/null)) stopped during: $step"
+    [ -n "$log" ] && warn "Its log: $log"
+    if tty_available; then
+      printf '    [R]esume where it stopped, or [F]resh: undo what it installed, then start over? [R/f] ' >/dev/tty
+      read -r answer </dev/tty || answer=""
+    fi
+  fi
+  case "$answer" in
+    f | F | fresh)
+      step "Fresh start: undoing the earlier install first"
+      UN_YES=1
+      uninstall_all
+      hash -r
+      ;;
+    *) [ -n "$last" ] && info "Resuming: finished steps are skipped." ;;
+  esac
+  return 0
+}
+
+main() {
+  case "${1:-}" in uninstall)
+    uninstall_main "$@"
+    return
+    ;;
+  esac
+  [ "${DOTFILES_UNINSTALL:-0}" = 1 ] && {
+    uninstall_main "$@"
+    return
+  }
+  detect_host
+  [ "${DOTFILES_CHECK:-0}" = 1 ] || run_start
   print_host_report
   preflight
   if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
@@ -457,25 +761,60 @@ main() {
     info "Then: chezmoi init --apply ${DOTFILES_REPO:-sdc224/dotfiles}"
     return 0
   fi
-  bootstrap_primitives
-  ensure_chezmoi
+  keep_awake
+  resume_or_fresh
+  STEP_TOTAL=6
+  if [ "$HOST_OS" = Darwin ]; then phase "Homebrew" ensure_brew; else phase "Base packages" ensure_linux_primitives; fi
+  phase "mise" ensure_mise
+  phase "Python for the manifests" ensure_tomllib_python
+  phase "zinit (shell plugins)" ensure_zinit
+  phase "chezmoi" ensure_chezmoi
+  phase "Dotfiles, apps and tools (chezmoi apply)" apply_dotfiles
+  printf '\n    Log of this run: %s\n' "$RUN_LOG"
+}
 
+# Back up every file chezmoi is about to replace (first time it is seen), and
+# record the ones it creates, so dotfiles-uninstall can put things back.
+backup_targets() {
+  local dir="$STATE_DIR/backup/$RUN_ID" f n=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    ledger_has file "$f" || ledger_has backup "$f" && continue
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      mkdir -p "$dir$(dirname "$f")"
+      cp -pR "$f" "$dir$f" && ledger_add backup "$f" "$dir$f" && n=$((n + 1))
+    else
+      ledger_add file "$f"
+    fi
+  done < <(chezmoi managed --path-style absolute --include files,symlinks 2>/dev/null)
+  [ "$n" -gt 0 ] && info "Backed up $n existing file(s) chezmoi replaces: $dir"
+  return 0
+}
+
+apply_dotfiles() {
   local repo="${DOTFILES_REPO:-https://github.com/sdc224/dotfiles.git}"
-  local args=(init --apply --no-tty)
+  local src="${XDG_DATA_HOME:-$HOME/.local/share}/chezmoi" new_src=0
+  [ -e "$src" ] || new_src=1
+  local args=(init --no-tty)
   [ -n "${DOTFILES_BRANCH:-}" ] && args+=(--branch "$DOTFILES_BRANCH")
   [ -n "${DOTFILES_PROFILE:-}" ] && args+=(--promptChoice "Machine profile=$DOTFILES_PROFILE")
   # Fresh Macs ship a /usr/bin/git stub that only opens the CLT dialog.
   if [ "$HOST_OS" = "Darwin" ] && ! have git && ! clt_installed; then args+=(--use-builtin-git=true); fi
   export DOTFILES_INSTALLER=1   # bootstrap hook skips the repeated host report
-  step "Applying dotfiles with chezmoi ($repo)"
+  info "Source: $repo"
+  local in=/dev/null
   if tty_available; then
-    chezmoi "${args[@]}" "$repo" </dev/tty
+    in=/dev/tty
   else
     # No terminal (CI, scheduler, piped without a TTY): prompts would hit EOF
     # and abort the install. Use the defaults; change them later with dotfiles-init.
     info "No terminal for prompts: using defaults (profile ${DOTFILES_PROFILE:-default}). Change later: dotfiles-init"
-    chezmoi "${args[@]}" --promptDefaults "$repo" </dev/null
+    args+=(--promptDefaults)
   fi
+  chezmoi "${args[@]}" "$repo" <"$in"
+  [ "$new_src" = 1 ] && ledger_add chezmoi-source "$src"
+  backup_targets
+  chezmoi apply --no-tty <"$in"
 }
 
 if [ "${DOTFILES_LIB_ONLY:-0}" != 1 ]; then

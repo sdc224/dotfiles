@@ -55,18 +55,18 @@ class LinuxAppsTest(unittest.TestCase):
                     "zed",
                     "grok-build-app",
                     "grok-build",
-                    "antigravity",
-                    "antigravity-ide",
-                    "antigravity-cli",
                 ]
             ),
         )
-        for app in apps:
+        for app in apps + PERSONAL["linux_apps"]["apps"]:
             self.assertIn(app, script, f"no installer for linux app {app}")
 
-    def test_overlays_declare_empty_linux_apps(self) -> None:
-        for manifest in (WORK, PERSONAL):
-            self.assertEqual(manifest["linux_apps"]["apps"], [])
+    def test_antigravity_linux_apps_are_personal_only(self) -> None:
+        self.assertEqual(WORK["linux_apps"]["apps"], [])
+        self.assertEqual(
+            sorted(PERSONAL["linux_apps"]["apps"]),
+            ["antigravity", "antigravity-cli", "antigravity-ide"],
+        )
 
 
 class MiseFirstPolicyTest(unittest.TestCase):
@@ -123,13 +123,18 @@ class WorkProfileTest(unittest.TestCase):
             "zed",
             "grok-build-app",
             "grok-build",
-            "antigravity",
-            "antigravity-ide",
-            "antigravity-cli",
         ):
             self.assertIn(cask, casks)
+        for cask in ("antigravity", "antigravity-ide", "antigravity-cli"):
+            self.assertNotIn(cask, casks, "Antigravity is personal-only")
         nerd = [c for c in casks if c.startswith("font-") and "nerd-font" in c]
         self.assertEqual(len(nerd), 2, nerd)
+
+    def test_antigravity_casks_are_personal_only(self) -> None:
+        personal = repo.manifest_entries(PERSONAL)["cask"]
+        self.assertEqual(
+            sorted(personal), ["antigravity", "antigravity-cli", "antigravity-ide"]
+        )
 
     def test_removed_apps_never_declared(self) -> None:
         # Not approved or renamed: IntelliJ, Toolbox, Windsurf, Postman, Cursor.

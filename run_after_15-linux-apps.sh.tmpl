@@ -2,7 +2,7 @@
 #!/usr/bin/env bash
 # Linux GUI apps and vendor CLIs that have no Fedora/Debian package, from each
 # vendor's official channel. Runs on every apply; present apps are a no-op.
-# manifest hash: {{ include "dot_config/packages/shared.toml" | sha256sum }}
+# manifest hash: {{ include "dot_config/packages/shared.toml" | sha256sum }} {{ if .is_work }}{{ include "dot_config/packages/work.toml" | sha256sum }}{{ else }}{{ include "dot_config/packages/personal.toml" | sha256sum }}{{ end }}
 set -uo pipefail
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"

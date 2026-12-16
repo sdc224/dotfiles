@@ -155,6 +155,15 @@ class ContainersScriptTest(unittest.TestCase):
         self.assertNotIn("tee", log)
         self.assertNotIn("context create", log)
 
+    def test_created_machine_goes_to_the_ledger(self) -> None:
+        self.run_script("setup")
+        self.run_script("setup")  # recorded once
+        ledger = self.home / ".local/state/dotfiles/ledger.tsv"
+        self.assertEqual(
+            ledger.read_text().splitlines(),
+            ["podman-machine\tpodman-machine-default\t"],
+        )
+
     def test_failed_first_boot_recreates_machine_once(self) -> None:
         (self.state / "start_fail_once").write_text("")
         proc = self.run_script("setup")
