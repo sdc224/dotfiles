@@ -17,7 +17,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   [[ -d $HOME/.homebrew ]] && export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
 fi
 
-# Our tools first: ~/.local/bin (dotfiles helpers, mise, agy, zed), Grok CLI,
+# Our tools first: ~/.local/bin (dotfiles helpers, mise, zed), Grok CLI,
 # then mise shims ahead of system/Homebrew for non-interactive login shells.
 export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.grok/bin:$PATH"
 typeset -U path PATH

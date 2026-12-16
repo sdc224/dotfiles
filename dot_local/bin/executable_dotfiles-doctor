@@ -252,7 +252,10 @@ else
 fi
 
 # 7. IDE keybindings deployed (only for editors already installed).
-for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"; do
+IDE_APPS=("Code" "Cursor")
+# Antigravity is personal-only; the work profile never deploys its keys.
+case "$PROFILE" in true/*) ;; *) IDE_APPS+=("Antigravity IDE" "Antigravity") ;; esac
+for app in "${IDE_APPS[@]}"; do
   if [ "$OS" = "Darwin" ]; then
     dir="$HOME/Library/Application Support/$app/User"
   else

@@ -92,7 +92,7 @@ keybind = ctrl+alt+shift+down=resize_split:down,20
 keybind = ctrl+shift+z=toggle_split_zoom
 
 # Shift+Enter sends ESC+CR: newline in zsh (multi-line commands) and in
-# TUIs that support it (Claude Code, Grok/Antigravity CLIs).
+# TUIs that support it (Claude Code, Grok CLI).
 keybind = shift+enter=text:\x1b\r
 
 # Search, font, misc

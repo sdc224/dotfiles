@@ -181,7 +181,7 @@ If an image pull fails with `x509: certificate signed by unknown authority`, run
 | **VS Code** | `code .` | Main editor |
 | **Zed** | `zd .` | Very fast native editor, set up to look like VS Code (Dark+ theme, Material icons, same panel layout) |
 | **Grok Build** | `gb .` (desktop), `grok` (terminal agent) | AI editor (formerly Cursor) |
-| **Antigravity 2.0** | `ag` (agent manager), `agi .` (IDE), `agy` (CLI) | Google's agent-first IDE |
+| **Antigravity 2.0** | `ag` (agent manager), `agi .` (IDE); personal profile only | Google's agent-first IDE |
 | **Nerd Fonts** | — | JetBrains Mono and Meslo with icon glyphs for eza, yazi and starship |
 
 **Same keys everywhere.** VS Code, Grok Build, Antigravity and Zed all get the **Windows** keybindings, generated from each editor's own defaults, so `Ctrl+C`, `Ctrl+Shift+P`, `Ctrl+P` and `Ctrl+/` behave the same on macOS, Linux and Windows. `Cmd` shortcuts still work on a Mac.

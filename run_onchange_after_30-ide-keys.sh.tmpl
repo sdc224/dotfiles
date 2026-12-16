@@ -16,8 +16,12 @@ fi
 [ -f "$SRC" ] || { echo "ide-keys: ✗ missing $SRC (re-run tools/gen-keymaps.py)" >&2; exit 1; }
 
 # User-data folder names: VS Code, Grok Build (kept Cursor's folder after the
-# rename), Antigravity IDE, Antigravity 2.0.
-for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"; do
+# rename), Antigravity IDE, Antigravity 2.0. Antigravity is personal-only.
+APPS=("Code" "Cursor")
+{{- if not .is_work }}
+APPS+=("Antigravity IDE" "Antigravity")
+{{- end }}
+for app in "${APPS[@]}"; do
   dest="$BASE/$app/User"
   mkdir -p "$dest"
   if [ -f "$dest/keybindings.json" ] && ! cmp -s "$SRC" "$dest/keybindings.json"; then

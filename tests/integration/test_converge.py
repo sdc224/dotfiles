@@ -179,8 +179,13 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
     def test_ide_keys_deploys_to_all_editors_without_intellij(self) -> None:
         for profile in ("work", "personal"):
             out = render_script(profile, "run_onchange_after_30-ide-keys.sh.tmpl")
-            for app in ("Code", "Cursor", "Antigravity IDE", "Antigravity"):
+            for app in ("Code", "Cursor"):
                 self.assertIn(f'"{app}"', out, f"{profile}: {app}")
+            agy = 'APPS+=("Antigravity IDE" "Antigravity")'
+            if profile == "work":
+                self.assertNotIn(agy, out)
+            else:
+                self.assertIn(agy, out)
             self.assertNotIn("Windsurf", out)
             self.assertNotIn("IntelliJ", out)
             self.assertNotIn("DarculaCopy", out)

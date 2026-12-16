@@ -227,7 +227,6 @@ class LinuxAppsScriptTest(unittest.TestCase):
             "install_grok_build",
             "install_antigravity",
             "install_antigravity_ide",
-            "install_antigravity_cli",
         ):
             self.assertIn(fn, self.TEXT)
 

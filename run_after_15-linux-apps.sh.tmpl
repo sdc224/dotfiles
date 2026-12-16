@@ -85,7 +85,6 @@ install_grok_build_app() {
 }
 
 install_grok_build_cli() { curl -fsSL https://x.ai/cli/unified/install.sh | bash; }
-install_antigravity_cli() { curl -fsSL https://antigravity.google/cli/install.sh | bash; }
 
 # Antigravity 2.x ships Linux tarballs only (Google's apt/rpm repos are 1.x
 # legacy). Resolve the current URL from the official download page.
@@ -130,7 +129,6 @@ for app in $APPS; do
     grok-build) attempt grok-build "have grok || [ -x \"\$HOME/.grok/bin/grok\" ]" install_grok_build_cli ;;
     antigravity) attempt antigravity "[ -x \"\$HOME/.local/bin/antigravity\" ]" install_antigravity ;;
     antigravity-ide) attempt antigravity-ide "[ -x \"\$HOME/.local/bin/antigravity-ide\" ]" install_antigravity_ide ;;
-    antigravity-cli) attempt antigravity-cli "have agy" install_antigravity_cli ;;
     *) record failed "$app" "no installer named '$app' in run_after_15-linux-apps" ;;
   esac
 done

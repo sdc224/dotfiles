@@ -214,9 +214,9 @@ class IdeKeysTemplateTest(unittest.TestCase):
 
     def test_deploys_to_code_cursor_antigravity(self) -> None:
         text = read("run_onchange_after_30-ide-keys.sh.tmpl")
-        self.assertIn(
-            'for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"', text
-        )
+        self.assertIn('APPS=("Code" "Cursor")', text)
+        gate = text.index("{{- if not .is_work }}")
+        self.assertLess(gate, text.index('APPS+=("Antigravity IDE" "Antigravity")'))
         self.assertNotIn("Windsurf", text)
         self.assertIn("$BASE/$app/User", text)
 
