@@ -335,6 +335,46 @@ class InstallStateTest(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
 
+    def test_existing_checkout_is_updated_before_apply(self) -> None:
+        self.stub("chezmoi", 'echo "chezmoi $*" >>"$CALLS"')
+        src = self.home / ".local/share/chezmoi"
+        (src / ".git").mkdir(parents=True)
+        proc = self.sh(
+            "detect_host; backup_targets() { :; }; tty_available() { false; }; apply_dotfiles"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        calls = self.calls.read_text().splitlines()
+        init = next(i for i, c in enumerate(calls) if c.startswith("chezmoi init"))
+        upd = next(i for i, c in enumerate(calls) if c.startswith("chezmoi update"))
+        apply = next(i for i, c in enumerate(calls) if c.startswith("chezmoi apply"))
+        self.assertLess(init, upd)
+        self.assertLess(upd, apply)
+        self.assertIn("--apply=false", calls[upd])
+
+    def test_symlinked_or_new_checkout_is_not_pulled(self) -> None:
+        self.stub("chezmoi", 'echo "chezmoi $*" >>"$CALLS"')
+        work = self.tmp / "work"
+        (work / ".git").mkdir(parents=True)
+        (self.home / ".local/share").mkdir(parents=True)
+        (self.home / ".local/share/chezmoi").symlink_to(work)
+        self.sh(
+            "detect_host; backup_targets() { :; }; tty_available() { false; }; apply_dotfiles"
+        )
+        self.assertNotIn("chezmoi update", self.calls.read_text())
+
+    def test_failed_update_warns_and_still_applies(self) -> None:
+        self.stub(
+            "chezmoi",
+            'echo "chezmoi $*" >>"$CALLS"; [ "$1" = update ] && exit 1; exit 0',
+        )
+        (self.home / ".local/share/chezmoi/.git").mkdir(parents=True)
+        proc = self.sh(
+            "detect_host; backup_targets() { :; }; tty_available() { false; }; apply_dotfiles"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("chezmoi apply", self.calls.read_text())
+        self.assertIn("Could not update", proc.stdout + proc.stderr)
+
 
 class InstallerFlowTest(unittest.TestCase):
     TEXT = INSTALL.read_text()
