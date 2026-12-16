@@ -21,9 +21,7 @@ casks = [
   "zed",
   "grok-build-app",      # Grok Build desktop (formerly Cursor; cask was `cursor`)
   "grok-build",          # Grok Build terminal agent (`grok`)
-  "antigravity",         # Google Antigravity 2.0 (agent manager)
-  "antigravity-ide",     # Antigravity IDE (editor)
-  "antigravity-cli",     # Antigravity CLI (`agy`)
+  # Antigravity is personal-only (personal.toml).
   # Containers: Podman Desktop GUI (approved). Engine + CLIs come from mise.
   "podman-desktop",
   # Fonts (Ghostty also bundles JetBrains Mono + Nerd Font symbols)
@@ -52,9 +50,6 @@ apps = [
   "zed",              # zed.dev/install.sh -> ~/.local/zed.app
   "grok-build-app",   # official RPM (package name still `cursor`)
   "grok-build",       # x.ai CLI installer
-  "antigravity",      # official tarball -> ~/.local/opt/antigravity
-  "antigravity-ide",  # official tarball -> ~/.local/opt/antigravity-ide
-  "antigravity-cli",  # antigravity.google/cli/install.sh -> ~/.local/bin/agy
 ]
 
 [winget]

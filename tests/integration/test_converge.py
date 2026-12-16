@@ -737,8 +737,8 @@ class SyncCheckTest(unittest.TestCase):
     """Run the real dotfiles-sync --check (drift engine) with stubbed hosts."""
 
     SHARED_CASKS = (
-        "ghostty visual-studio-code zed grok-build-app grok-build antigravity "
-        "antigravity-ide antigravity-cli font-jetbrains-mono-nerd-font "
+        "ghostty visual-studio-code zed grok-build-app grok-build "
+        "font-jetbrains-mono-nerd-font "
         "font-meslo-lg-nerd-font podman-desktop"
     )
 

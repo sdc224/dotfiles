@@ -5,7 +5,12 @@
 formulae = []
 
 [cask]
-casks = []
+casks = [
+  # Google Antigravity: personal only, not on the work Mac.
+  "antigravity",         # Antigravity 2.0 (agent manager)
+  "antigravity-ide",     # Antigravity IDE (editor)
+  "antigravity-cli",     # Antigravity CLI (`agy`)
+]
 
 [dnf]
 packages = [
@@ -24,7 +29,11 @@ packages = [
 packages = []
 
 [linux_apps]
-apps = []
+apps = [
+  "antigravity",      # official tarball -> ~/.local/opt/antigravity
+  "antigravity-ide",  # official tarball -> ~/.local/opt/antigravity-ide
+  "antigravity-cli",  # antigravity.google/cli/install.sh -> ~/.local/bin/agy
+]
 
 [winget]
 packages = []
