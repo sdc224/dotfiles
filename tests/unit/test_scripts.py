@@ -379,6 +379,46 @@ class InstallShScriptTest(unittest.TestCase):
         self.assertIn("rc=0", proc.stdout)
         self.assertNotIn("SUDO-CALLED", proc.stdout)
 
+    # Fake Homebrew installer: reports how it was run, fails if asked to.
+    FAKE_BREW = 'fetch() { printf \'echo "NI=${NONINTERACTIVE:-unset}"; exit ${BREW_RC:-0}\\n\' >"$2"; }; '
+
+    def test_brew_installer_runs_interactively_with_a_terminal(self) -> None:
+        # Managed Macs keep no sudo ticket; the installer must ask itself,
+        # as when run by hand from the Homebrew docs.
+        proc = self._bash(
+            f'. "{self.PATH}"; HOST_BREW_PREFIX=/opt/homebrew; {self.FAKE_BREW}'
+            "tty_available() { return 0; }; sudo() { echo SUDO-CALLED; return 1; }; "
+            "install_brew_system && r=0 || r=$?; echo rc=$r fail=$BREW_FAIL",
+            env={"DOTFILES_TTY": "/dev/null"},
+        )
+        self.assertIn("NI=unset", proc.stdout)
+        self.assertIn("rc=0 fail=", proc.stdout)
+        self.assertNotIn("SUDO-CALLED", proc.stdout)
+
+    def test_brew_installer_failure_is_not_blamed_on_sudo(self) -> None:
+        proc = self._bash(
+            f'. "{self.PATH}"; HOST_BREW_PREFIX=/opt/homebrew; {self.FAKE_BREW}'
+            "tty_available() { return 0; }; install_brew_system && r=0 || r=$?; echo rc=$r fail=$BREW_FAIL",
+            env={"DOTFILES_TTY": "/dev/null", "BREW_RC": "1"},
+        )
+        self.assertIn("rc=1 fail=installer", proc.stdout)
+
+    def test_brew_without_terminal_needs_passwordless_sudo(self) -> None:
+        ok = self._bash(
+            f'. "{self.PATH}"; HOST_BREW_PREFIX=/opt/homebrew; {self.FAKE_BREW}'
+            "tty_available() { return 1; }; id() { echo 501; }; sudo() { return 0; }; "
+            "install_brew_system && r=0 || r=$?; echo rc=$r"
+        )
+        self.assertIn("NI=1", ok.stdout)
+        self.assertIn("rc=0", ok.stdout)
+        no = self._bash(
+            f'. "{self.PATH}"; HOST_BREW_PREFIX=/opt/homebrew; {self.FAKE_BREW}'
+            "tty_available() { return 1; }; id() { echo 501; }; sudo() { return 1; }; "
+            "install_brew_system && r=0 || r=$?; echo rc=$r fail=$BREW_FAIL"
+        )
+        self.assertNotIn("NI=", no.stdout)
+        self.assertIn("rc=1 fail=sudo", no.stdout)
+
     def test_preflight_dies_under_rosetta(self) -> None:
         proc = self._bash(
             f'. "{self.PATH}"; detect_host; HOST_ROSETTA=1; id() {{ echo 501; }}; preflight'
