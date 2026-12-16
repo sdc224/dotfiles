@@ -459,6 +459,7 @@ JOURNAL="$STATE_DIR/journal"
 LEDGER="$STATE_DIR/ledger.tsv"
 RUN_ID=""
 RUN_LOG=""
+LAST_RUN=""
 CURRENT_STEP=""
 STEP_NO=0
 STEP_TOTAL=0
@@ -473,6 +474,39 @@ ledger_add() {
   grep -qxF "$line" "$LEDGER" 2>/dev/null || printf '%s\n' "$line" >>"$LEDGER"
 }
 ledger_has() { awk -F'\t' -v k="$1" -v n="$2" '$1 == k && $2 == n { f = 1 } END { exit !f }' "$LEDGER" 2>/dev/null; }
+
+# Folders the dotfiles and their run scripts write to. A snapshot before
+# `chezmoi apply` and a diff after it record every file and folder the apply
+# created (skills, rules, IDE keys, launch agents), not only chezmoi's own.
+SNAP_BEFORE="$STATE_DIR/snapshot-before-apply"
+snapshot_roots() {
+  local r
+  for r in "$HOME/.config" "$HOME/.cursor" "$HOME/.claude" "$HOME/.gemini" "$HOME/.codex" \
+    "$HOME/.local/bin" "$HOME/.local/opt" "$HOME/.local/share/applications" "$HOME/.docker" \
+    "$HOME/Library/LaunchAgents" "$HOME/Library/Application Support/Code/User" \
+    "$HOME/Library/Application Support/Cursor/User"; do
+    [ -e "$r" ] && printf '%s\n' "$r"
+  done
+  return 0
+}
+snapshot() { # snapshot <out>: every path under the roots, sorted
+  local roots=()
+  while IFS= read -r r; do roots+=("$r"); done < <(snapshot_roots)
+  if [ "${#roots[@]}" -gt 0 ]; then find "${roots[@]}" 2>/dev/null | LC_ALL=C sort >"$1"; else : >"$1"; fi
+}
+# ledger_new_since <before>: record paths that did not exist in <before>.
+ledger_new_since() {
+  local before="$1" now p
+  [ -f "$before" ] || return 0
+  now="$(mktemp)"
+  snapshot "$now"
+  while IFS= read -r p; do
+    case "$p" in "$STATE_DIR"*) continue ;; esac
+    if [ -d "$p" ] && [ ! -L "$p" ]; then ledger_has dir "$p" || ledger_add dir "$p"
+    else ledger_has file "$p" || ledger_has backup "$p" || ledger_add file "$p"; fi
+  done < <(LC_ALL=C comm -13 "$before" "$now")
+  rm -f "$now" "$before"
+}
 
 # last_run_state: prints "<started-epoch>\t<step>\t<log>" when the previous
 # run did not finish, nothing when it did (or there was none).
@@ -489,12 +523,16 @@ last_run_state() {
 
 run_start() {
   mkdir -p "$STATE_DIR"
+  # Read the previous run before this one is journalled.
+  LAST_RUN="$(last_run_state)"
   RUN_ID="$(date +%Y%m%d-%H%M%S)"
   RUN_LOG="$STATE_DIR/install-$RUN_ID.log"
   # Everything from here is also written to the log, so a run that dies
   # (closed terminal, sleep) still leaves the full output behind.
   exec > >(tee -a "$RUN_LOG") 2>&1
   journal run "$RUN_LOG"
+  # A run killed during `chezmoi apply` left its snapshot: record what it created.
+  ledger_new_since "$SNAP_BEFORE"
   trap 'run_exit $?' EXIT
 }
 
@@ -638,7 +676,14 @@ uninstall_all() {
         else info "would: remove $name"; fi ;;
     esac
   done <<<"$plan"
-  [ "$UN_YES" = 1 ] && ok "files: $restored restored, $removed removed"
+  # Folders the install created, deepest first; only removed when empty.
+  local dirs=0 d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if [ "$UN_YES" = 1 ]; then rmdir "$d" 2>/dev/null && dirs=$((dirs + 1))
+    else info "would: remove folder $d (if empty)"; fi
+  done < <(awk -F'\t' '$1 == "dir" { print length($2) "\t" $2 }' <<<"$plan" | sort -rn | cut -f2-)
+  [ "$UN_YES" = 1 ] && ok "files: $restored restored, $removed removed; $dirs empty folder(s) removed"
 
   # 4. Tools and checkouts this installer put in place.
   local data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -709,7 +754,8 @@ uninstall_main() {
 # Before installing: say where the last run stopped; resume, or undo first.
 resume_or_fresh() {
   local last t step log answer=""
-  last="$(last_run_state)"
+  last="${LAST_RUN-}"
+  [ -n "$RUN_ID" ] || last="$(last_run_state)"
   if [ "${DOTFILES_FRESH:-0}" = 1 ]; then
     answer=f
   elif [ -n "$last" ]; then
@@ -814,7 +860,11 @@ apply_dotfiles() {
   chezmoi "${args[@]}" "$repo" <"$in"
   [ "$new_src" = 1 ] && ledger_add chezmoi-source "$src"
   backup_targets
-  chezmoi apply --no-tty <"$in"
+  snapshot "$SNAP_BEFORE"
+  local rc=0
+  chezmoi apply --no-tty <"$in" || rc=$?
+  ledger_new_since "$SNAP_BEFORE"
+  return "$rc"
 }
 
 if [ "${DOTFILES_LIB_ONLY:-0}" != 1 ]; then
