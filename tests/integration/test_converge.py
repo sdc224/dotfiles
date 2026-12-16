@@ -375,8 +375,15 @@ class DispatcherExecutionTest(unittest.TestCase):
         if not IS_DARWIN:
             self.skipTest("brew/cask dispatch branch needs macOS")
         calls, home, proc = self._run_dispatcher("work")
-        self.assertIn("brew install --quiet mysql", calls)
-        self.assertIn("brew install --quiet git", calls)
+        # One brew call per kind: Homebrew downloads them in parallel.
+        formula_calls = [c for c in calls.splitlines() if "install --formula" in c]
+        self.assertEqual(len(formula_calls), 1, calls)
+        for name in ("git", "duti", "mysql"):
+            self.assertIn(name, formula_calls[0].split())
+        cask_calls = [c for c in calls.splitlines() if "install --cask" in c]
+        self.assertEqual(len(cask_calls), 1, calls)
+        self.assertIn("podman-desktop", cask_calls[0].split())
+        self.assertNotIn("--quiet", calls)  # progress is shown
         # awscli/tealdeer/protobuf/docker moved to mise; removed apps are gone.
         for name in (
             "awscli",
@@ -417,7 +424,9 @@ class DispatcherExecutionTest(unittest.TestCase):
         calls, home, _ = self._run_dispatcher(
             "personal", brew_stub=brew, home_setup=seed
         )
-        self.assertNotIn("install --cask --quiet grok-build-app", calls)
+        for line in calls.splitlines():
+            if "install --cask" in line:
+                self.assertNotIn("grok-build-app", line.split())
         self.assertIn(
             ["ok", "cask", "grok-build-app", "already installed outside Homebrew"],
             self._report(home),
@@ -431,7 +440,7 @@ class DispatcherExecutionTest(unittest.TestCase):
         # Stub at ~/.homebrew/bin/brew => BREW_MODE=user.
         calls, home, proc = self._run_dispatcher("work", brew_in_home=True)
         self.assertIn("brew=user", proc.stdout)
-        self.assertNotIn("brew install --quiet", calls)  # formulae skipped
+        self.assertNotIn("install --formula", calls)  # formulae skipped
         rows = self._report(home)
         skipped = {r[2] for r in rows if r[0] == "skipped" and r[1] == "brew"}
         self.assertEqual(skipped, {"git", "duti", "mysql"})
@@ -451,6 +460,39 @@ class DispatcherExecutionTest(unittest.TestCase):
         self.assertTrue(failed, "failures must be recorded in report.tsv")
         self.assertIn("boom", failed[0][3])
         self.assertIn("failed", proc.stderr)
+
+    def test_batch_failure_retries_each_missing_package_alone(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        # The batch fails; zed alone keeps failing, the rest install alone.
+        brew = (
+            'echo "brew $*" >> "$HOME/../calls.log"\n'
+            'if [ "$1" = install ]; then\n'
+            '  if [ "$#" -gt 3 ]; then echo "Error: batch broke" >&2; exit 1; fi\n'
+            '  case "$*" in *" zed"*) echo "Error: zed download failed" >&2; exit 1 ;; esac\n'
+            "fi\nexit 0"
+        )
+        calls, home, proc = self._run_dispatcher("personal", brew_stub=brew)
+        rows = self._report(home)
+        self.assertIn(["ok", "cask", "font-meslo-lg-nerd-font", "installed"], rows)
+        failed = {r[2]: r[3] for r in rows if r[0] == "failed"}
+        self.assertEqual(set(failed), {"zed"})
+        self.assertIn("zed download failed", failed["zed"])
+        self.assertIn("brew install --cask zed", calls)
+        self.assertIn("batch broke", proc.stdout)  # batch output is shown live
+
+    def test_brew_skips_auto_update_per_call(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        brew = (
+            'echo "brew $* NAU=${HOMEBREW_NO_AUTO_UPDATE:-} DC=${HOMEBREW_DOWNLOAD_CONCURRENCY:-}" '
+            '>> "$HOME/../calls.log"\nexit 0'
+        )
+        calls, _, _ = self._run_dispatcher("personal", brew_stub=brew)
+        installs = [c for c in calls.splitlines() if " install " in f" {c} "]
+        self.assertTrue(installs)
+        for line in installs:
+            self.assertIn("NAU=1 DC=auto", line)
 
     def test_no_brew_records_manual_rows(self) -> None:
         if not IS_DARWIN:

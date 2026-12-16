@@ -121,6 +121,30 @@ cask_payload_exists() {
   [ -d "/Applications/$app" ] || [ -d "$HOME/Applications/$app" ]
 }
 
+# brew_batch <brew|cask> <names...>: one `brew install` for everything missing,
+# so Homebrew downloads in parallel and its progress is shown as it happens
+# (one quiet call per app looked stuck for minutes on a fresh Mac). If the
+# batch fails, what is still missing is retried alone to name each cause.
+brew_batch() {
+  local backend="$1" kind=--formula log now n
+  shift
+  [ "$#" -gt 0 ] || return 0
+  [ "$backend" = cask ] && kind=--cask
+  echo "  installing $# $([ "$backend" = cask ] && echo apps || echo formulae): $*"
+  log="$(mktemp)"
+  if brew install "$kind" ${CASK_ARGS[@]+"${CASK_ARGS[@]}"} "$@" 2>&1 | tee "$log" |
+    awk '{ print "      " $0; fflush() }'; [ "${PIPESTATUS[0]}" -eq 0 ]; then
+    for n in "$@"; do record ok "$backend" "$n" "installed"; done
+  else
+    now="$(brew list "$kind" -1 2>/dev/null)"
+    for n in "$@"; do
+      if grep -qx "$n" <<<"$now"; then record ok "$backend" "$n" "installed"
+      else run "$backend" "$n" brew install "$kind" ${CASK_ARGS[@]+"${CASK_ARGS[@]}"} "$n"; fi
+    done
+  fi
+  rm -f "$log"
+}
+
 echo "dispatcher: profile={{ if .is_work }}work{{ else }}personal{{ end }} os=$OS brew=$BREW_MODE"
 case "$OS" in
   Darwin)
@@ -128,20 +152,27 @@ case "$OS" in
       for f in $(list brew); do record manual brew "$f" "Homebrew unavailable (see bootstrap output)"; done
       for c in $(list cask); do record manual cask "$c" "Homebrew unavailable: install the app manually or re-run install.sh"; done
     else
+      # The weekly dotfiles-auto-update runs `brew update`; skip it per call.
+      export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
+      export HOMEBREW_DOWNLOAD_CONCURRENCY="${HOMEBREW_DOWNLOAD_CONCURRENCY:-auto}"
       INSTALLED_F="$(brew list --formula -1 2>/dev/null)"
       INSTALLED_C="$(brew list --cask -1 2>/dev/null)"
+      CASK_ARGS=()
+      MISSING=()
       for f in $(list brew); do
         if grep -qx "$f" <<<"$INSTALLED_F"; then record ok brew "$f" "present"
         elif [ "$BREW_MODE" = user ]; then record skipped brew "$f" "per-user Homebrew would build from source; install with admin Homebrew"
-        else run brew "$f" brew install --quiet "$f"; fi
+        else MISSING+=("$f"); fi
       done
-      CASK_ARGS=()
+      brew_batch brew ${MISSING[@]+"${MISSING[@]}"}
       [ "$BREW_MODE" = user ] && CASK_ARGS=(--appdir="$HOME/Applications")
+      MISSING=()
       for c in $(list cask); do
         if grep -qx "$c" <<<"$INSTALLED_C"; then record ok cask "$c" "present"
         elif cask_payload_exists "$c"; then record ok cask "$c" "already installed outside Homebrew"
-        else run cask "$c" brew install --cask --quiet ${CASK_ARGS[@]+"${CASK_ARGS[@]}"} "$c"; fi
+        else MISSING+=("$c"); fi
       done
+      brew_batch cask ${MISSING[@]+"${MISSING[@]}"}
     fi
     ;;
   Linux)
