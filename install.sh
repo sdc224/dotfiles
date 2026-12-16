@@ -200,6 +200,8 @@ brew_shellenv() {
 clt_installed() { xcode-select -p >/dev/null 2>&1 && /usr/bin/git --version >/dev/null 2>&1; }
 
 write_brew_mode() {
+  [ -d "$HOME/.config/dotfiles" ] || ledger_add dir "$HOME/.config/dotfiles"
+  ledger_add file "$HOME/.config/dotfiles/brew.env"
   mkdir -p "$HOME/.config/dotfiles"
   printf 'DOTFILES_BREW_MODE=%s\n' "$1" >"$HOME/.config/dotfiles/brew.env"
 }
@@ -416,6 +418,7 @@ ensure_zinit() {
 ensure_chezmoi() {
   if have chezmoi; then return 0; fi
   step "Installing chezmoi into ~/.local/bin"
+  [ -d "$HOME/.local/bin" ] || ledger_add dir "$HOME/.local/bin"
   mkdir -p "$HOME/.local/bin"
   # Through mise first: prebuilt, checksummed, retried. get.chezmoi.io is the fallback.
   local bin=""
@@ -459,6 +462,7 @@ JOURNAL="$STATE_DIR/journal"
 LEDGER="$STATE_DIR/ledger.tsv"
 RUN_ID=""
 RUN_LOG=""
+LAST_RUN=""
 CURRENT_STEP=""
 STEP_NO=0
 STEP_TOTAL=0
@@ -473,6 +477,47 @@ ledger_add() {
   grep -qxF "$line" "$LEDGER" 2>/dev/null || printf '%s\n' "$line" >>"$LEDGER"
 }
 ledger_has() { awk -F'\t' -v k="$1" -v n="$2" '$1 == k && $2 == n { f = 1 } END { exit !f }' "$LEDGER" 2>/dev/null; }
+
+# Folders the dotfiles and their run scripts write to. A snapshot before
+# `chezmoi apply` and a diff after it record every file and folder the apply
+# created (skills, rules, IDE keys, launch agents), not only chezmoi's own.
+SNAP_BEFORE="$STATE_DIR/snapshot-before-apply"
+snapshot_roots() {
+  local r
+  local as="$HOME/Library/Application Support"
+  for r in "$HOME/.config" "$HOME/.cursor" "$HOME/.claude" "$HOME/.gemini" "$HOME/.codex" \
+    "$HOME/.local" "$HOME/.docker" "$HOME/Library/LaunchAgents" \
+    "$as/Code" "$as/Cursor" "$as/Antigravity" "$as/Antigravity IDE" "$as/Zed"; do
+    [ -e "$r" ] && printf '%s\n' "$r"
+  done
+  return 0
+}
+snapshot() { # snapshot <out>: every path under the roots, sorted
+  local roots=() d="${XDG_DATA_HOME:-$HOME/.local/share}"
+  while IFS= read -r r; do roots+=("$r"); done < <(snapshot_roots)
+  if [ "${#roots[@]}" -eq 0 ]; then
+    : >"$1"
+    return 0
+  fi
+  # Big trees the ledger already removes whole are skipped (fast, no noise).
+  find "${roots[@]}" \( -path "$d/mise" -o -path "$d/zinit" -o -path "$d/chezmoi" \
+    -o -path "$STATE_DIR" -o -path "$HOME/.local/state" \) -prune -o -print 2>/dev/null |
+    LC_ALL=C sort >"$1"
+}
+# ledger_new_since <before>: record paths that did not exist in <before>.
+ledger_new_since() {
+  local before="$1" now p
+  [ -f "$before" ] || return 0
+  now="$(mktemp)"
+  snapshot "$now"
+  while IFS= read -r p; do
+    case "$p" in "$STATE_DIR"*) continue ;; esac
+    if [ -d "$p" ] && [ ! -L "$p" ]; then
+      ledger_has dir "$p" || ledger_add dir "$p"
+    else ledger_has file "$p" || ledger_has backup "$p" || ledger_add file "$p"; fi
+  done < <(LC_ALL=C comm -13 "$before" "$now")
+  rm -f "$now" "$before"
+}
 
 # last_run_state: prints "<started-epoch>\t<step>\t<log>" when the previous
 # run did not finish, nothing when it did (or there was none).
@@ -489,12 +534,16 @@ last_run_state() {
 
 run_start() {
   mkdir -p "$STATE_DIR"
+  # Read the previous run before this one is journalled.
+  LAST_RUN="$(last_run_state)"
   RUN_ID="$(date +%Y%m%d-%H%M%S)"
   RUN_LOG="$STATE_DIR/install-$RUN_ID.log"
   # Everything from here is also written to the log, so a run that dies
   # (closed terminal, sleep) still leaves the full output behind.
   exec > >(tee -a "$RUN_LOG") 2>&1
   journal run "$RUN_LOG"
+  # A run killed during `chezmoi apply` left its snapshot: record what it created.
+  ledger_new_since "$SNAP_BEFORE"
   trap 'run_exit $?' EXIT
 }
 
@@ -631,23 +680,35 @@ uninstall_all() {
       backup)
         if [ "$UN_YES" = 1 ]; then
           rm -rf "$name" && mkdir -p "$(dirname "$name")" && cp -pR "$detail" "$name" && restored=$((restored + 1))
-        else info "would: restore $name"; fi ;;
+        else info "would: restore $name"; fi
+        ;;
       file)
         if [ "$UN_YES" = 1 ]; then
           { [ -e "$name" ] || [ -L "$name" ]; } && rm -f "$name" && removed=$((removed + 1))
-        else info "would: remove $name"; fi ;;
+        else info "would: remove $name"; fi
+        ;;
     esac
   done <<<"$plan"
-  [ "$UN_YES" = 1 ] && ok "files: $restored restored, $removed removed"
+  # Folders the install created, deepest first; only removed when empty.
+  local dirs=0 d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if [ "$UN_YES" = 1 ]; then
+      rmdir "$d" 2>/dev/null && dirs=$((dirs + 1))
+    else info "would: remove folder $d (if empty)"; fi
+  done < <(awk -F'\t' '$1 == "dir" { print length($2) "\t" $2 }' <<<"$plan" | sort -rn | cut -f2-)
+  [ "$UN_YES" = 1 ] && ok "files: $restored restored, $removed removed; $dirs empty folder(s) removed"
 
   # 4. Tools and checkouts this installer put in place.
   local data="${XDG_DATA_HOME:-$HOME/.local/share}"
   while IFS=$'\t' read -r kind name detail; do
     case "$kind" in
       chezmoi-source)
-        if [ -L "$name" ]; then info "keeping $name (a symlink to your own checkout)"
-        else un_do "remove the dotfiles checkout $name" rm -rf "$name"; fi ;;
-      mise) un_do "remove mise and every tool it installed" rm -rf "$name" "$data/mise" "$HOME/.cache/mise" ;;
+        if [ -L "$name" ]; then
+          info "keeping $name (a symlink to your own checkout)"
+        else un_do "remove the dotfiles checkout $name" rm -rf "$name"; fi
+        ;;
+      mise) un_do "remove mise and every tool it installed" rm -rf "$name" "$data/mise" "$HOME/.cache/mise" "$HOME/Library/Caches/mise" ;;
       chezmoi-bin) un_do "remove chezmoi" rm -f "$name" ;;
       zinit) un_do "remove zinit and shell plugins" rm -rf "$name" ;;
     esac
@@ -698,7 +759,8 @@ uninstall_main() {
       -h | --help)
         echo "usage: dotfiles-uninstall [--yes] [--homebrew]"
         echo "  Lists what the dotfiles installer added; --yes removes it and restores replaced files."
-        return 0 ;;
+        return 0
+        ;;
       *) die "Unknown option: $a" "Use: dotfiles-uninstall [--yes] [--homebrew]" ;;
     esac
   done
@@ -709,7 +771,8 @@ uninstall_main() {
 # Before installing: say where the last run stopped; resume, or undo first.
 resume_or_fresh() {
   local last t step log answer=""
-  last="$(last_run_state)"
+  last="${LAST_RUN-}"
+  [ -n "$RUN_ID" ] || last="$(last_run_state)"
   if [ "${DOTFILES_FRESH:-0}" = 1 ]; then
     answer=f
   elif [ -n "$last" ]; then
@@ -750,10 +813,14 @@ main() {
   if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
     step "Plan (DOTFILES_CHECK=1, nothing changed)"
     if [ "$HOST_OS" = "Darwin" ]; then
-      if have brew || [ -x "$HOST_BREW_PREFIX/bin/brew" ]; then info "Homebrew: present"
-      elif [ "$HOST_ADMIN" = 1 ]; then info "Homebrew: install into $HOST_BREW_PREFIX (official installer; it asks for your password)"
-      elif clt_installed; then info "Homebrew: per-user install into ~/.homebrew (not admin)"
-      else info "Homebrew: skipped (not admin, no Xcode CLT); GUI apps reported for manual install"
+      if have brew || [ -x "$HOST_BREW_PREFIX/bin/brew" ]; then
+        info "Homebrew: present"
+      elif [ "$HOST_ADMIN" = 1 ]; then
+        info "Homebrew: install into $HOST_BREW_PREFIX (official installer; it asks for your password)"
+      elif clt_installed; then
+        info "Homebrew: per-user install into ~/.homebrew (not admin)"
+      else
+        info "Homebrew: skipped (not admin, no Xcode CLT); GUI apps reported for manual install"
       fi
     fi
     info "mise: $(have mise && echo present || echo 'install into ~/.local/bin')"
@@ -800,7 +867,7 @@ apply_dotfiles() {
   [ -n "${DOTFILES_PROFILE:-}" ] && args+=(--promptChoice "Machine profile=$DOTFILES_PROFILE")
   # Fresh Macs ship a /usr/bin/git stub that only opens the CLT dialog.
   if [ "$HOST_OS" = "Darwin" ] && ! have git && ! clt_installed; then args+=(--use-builtin-git=true); fi
-  export DOTFILES_INSTALLER=1   # bootstrap hook skips the repeated host report
+  export DOTFILES_INSTALLER=1 # bootstrap hook skips the repeated host report
   info "Source: $repo"
   local in=/dev/null
   if tty_available; then
@@ -814,7 +881,11 @@ apply_dotfiles() {
   chezmoi "${args[@]}" "$repo" <"$in"
   [ "$new_src" = 1 ] && ledger_add chezmoi-source "$src"
   backup_targets
-  chezmoi apply --no-tty <"$in"
+  snapshot "$SNAP_BEFORE"
+  local rc=0
+  chezmoi apply --no-tty <"$in" || rc=$?
+  ledger_new_since "$SNAP_BEFORE"
+  return "$rc"
 }
 
 if [ "${DOTFILES_LIB_ONLY:-0}" != 1 ]; then

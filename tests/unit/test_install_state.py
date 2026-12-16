@@ -79,6 +79,23 @@ class InstallStateTest(unittest.TestCase):
         )
         self.assertEqual(self.sh("last_run_state").stdout.split("\t")[1], "apply")
 
+    def test_first_run_does_not_report_itself_as_stopped(self) -> None:
+        # Regression: run_start journals this run, then resume_or_fresh read
+        # it back as "stopped during: start-up" on a brand-new machine.
+        proc = self.sh(
+            "run_start; tty_available() { return 1; }; resume_or_fresh; trap - EXIT; exec >&-"
+        )
+        self.assertNotIn("stopped during", proc.stdout + proc.stderr)
+        self.assertNotIn("Resuming", proc.stdout + proc.stderr)
+
+    def test_previous_unfinished_run_is_seen_after_run_start(self) -> None:
+        self.state.mkdir(parents=True)
+        (self.state / "journal").write_text("1\trun\t/old.log\n2\tstart\tmise\n")
+        proc = self.sh(
+            "run_start; tty_available() { return 1; }; resume_or_fresh; trap - EXIT; exec >&-"
+        )
+        self.assertIn("stopped during: mise", proc.stdout + proc.stderr)
+
     def test_finished_run_is_not_reported(self) -> None:
         self.state.mkdir(parents=True)
         (self.state / "journal").write_text("1\trun\t/l\n2\tfinished\t\n")
@@ -203,6 +220,75 @@ class InstallStateTest(unittest.TestCase):
             "detect_host; HOST_OS=Linux; brew_shellenv() { :; }; uninstall_all"
         )
         self.assertIn("inferred", proc.stderr)
+
+    def test_apply_snapshot_records_new_files_and_folders(self) -> None:
+        (self.home / ".config/keep").mkdir(parents=True)
+        (self.home / ".config/keep/old.txt").write_text("x")
+        proc = self.sh(
+            'mkdir -p "$STATE_DIR"; snapshot "$SNAP_BEFORE"; '
+            'mkdir -p "$HOME/.cursor/skills/split"; echo s > "$HOME/.cursor/skills/split/SKILL.md"; '
+            'echo n > "$HOME/.config/keep/new.txt"; ledger_new_since "$SNAP_BEFORE"'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ledger = (self.state / "ledger.tsv").read_text().splitlines()
+        h = self.home
+        for row in (
+            f"dir\t{h}/.cursor\t",
+            f"dir\t{h}/.cursor/skills/split\t",
+            f"file\t{h}/.cursor/skills/split/SKILL.md\t",
+            f"file\t{h}/.config/keep/new.txt\t",
+        ):
+            self.assertIn(row, ledger)
+        self.assertFalse([r for r in ledger if "old.txt" in r or r.endswith("/keep\t")])
+        self.assertFalse((self.state / "snapshot-before-apply").exists())
+
+    def test_snapshot_left_by_a_killed_run_is_recorded_next_run(self) -> None:
+        self.sh('mkdir -p "$STATE_DIR"; snapshot "$SNAP_BEFORE"')
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude/CLAUDE.md").write_text("rules")
+        self.sh("run_start; trap - EXIT; exec >&-")
+        ledger = (self.state / "ledger.tsv").read_text()
+        self.assertIn(f"file\t{self.home}/.claude/CLAUDE.md\t", ledger)
+
+    def test_snapshot_covers_ide_support_and_local_but_skips_tool_trees(self) -> None:
+        ag = self.home / "Library/Application Support/Antigravity"
+        ag.mkdir(parents=True)
+        (self.home / ".local/share/mise").mkdir(parents=True)
+        proc = self.sh(
+            'mkdir -p "$STATE_DIR"; snapshot "$SNAP_BEFORE"; '
+            'mkdir -p "$HOME/Library/Application Support/Antigravity/User" '
+            '"$HOME/.local/libexec/dotfiles" "$HOME/.local/share/mise/installs/x"; '
+            'echo k > "$HOME/Library/Application Support/Antigravity/User/keybindings.json"; '
+            'ledger_new_since "$SNAP_BEFORE"'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ledger = (self.state / "ledger.tsv").read_text()
+        self.assertIn(f"file\t{ag}/User/keybindings.json\t", ledger)
+        self.assertIn(f"dir\t{self.home}/.local/libexec/dotfiles\t", ledger)
+        self.assertNotIn("mise/installs", ledger)
+
+    def test_brew_mode_file_is_ledgered(self) -> None:
+        proc = self.sh('mkdir -p "$STATE_DIR"; write_brew_mode user')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ledger = (self.state / "ledger.tsv").read_text()
+        self.assertIn(f"dir\t{self.home}/.config/dotfiles\t", ledger)
+        self.assertIn(f"file\t{self.home}/.config/dotfiles/brew.env\t", ledger)
+
+    def test_uninstall_removes_created_folders_only_when_empty(self) -> None:
+        self.state.mkdir(parents=True)
+        empty = self.home / ".config/ide/sub"
+        empty.mkdir(parents=True)
+        busy = self.home / ".config/busy"
+        busy.mkdir(parents=True)
+        (busy / "user-file").write_text("mine")
+        (self.state / "ledger.tsv").write_text(
+            f"dir\t{self.home}/.config/ide\t\ndir\t{empty}\t\ndir\t{busy}\t\n"
+        )
+        self.sh(
+            "detect_host; HOST_OS=Linux; brew_shellenv() { :; }; UN_YES=1; uninstall_all"
+        )
+        self.assertFalse((self.home / ".config/ide").exists())
+        self.assertTrue((busy / "user-file").exists())
 
     def test_homebrew_only_removed_when_asked_and_ledgered(self) -> None:
         self.state.mkdir(parents=True)
