@@ -481,6 +481,45 @@ class DispatcherExecutionTest(unittest.TestCase):
         self.assertIn("brew install --cask zed", calls)
         self.assertIn("batch broke", proc.stdout)  # batch output is shown live
 
+    def test_installed_packages_go_to_the_ledger_and_journal(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        # After the batch, `brew list` shows what got installed.
+        brew = (
+            'echo "brew $*" >> "$HOME/../calls.log"\n'
+            'if [ "$1 $2" = "list --formula" ] && [ -f "$HOME/../done" ]; then printf "git\\nduti\\n"; fi\n'
+            'if [ "$1" = install ]; then touch "$HOME/../done"; fi\nexit 0'
+        )
+        _, home, _ = self._run_dispatcher("personal", brew_stub=brew)
+        state = home / ".local/state/dotfiles"
+        ledger = (state / "ledger.tsv").read_text().splitlines()
+        self.assertIn("formula\tgit\t", ledger)
+        self.assertIn("formula\tduti\t", ledger)
+        journal = (state / "journal").read_text()
+        self.assertIn("\tstart\tpackages: brew git duti", journal)
+        self.assertIn("\tdone\tpackages: brew git duti", journal)
+
+    def test_slow_download_prints_progress_and_stall(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/cask dispatch branch needs macOS")
+        # A download that never grows: progress lines, then a stall warning.
+        brew = (
+            'cache="$HOME/../cache"\n'
+            'if [ "$1" = --cache ]; then echo "$cache"; exit 0; fi\n'
+            'if [ "$1" = install ]; then mkdir -p "$cache/downloads"\n'
+            '  head -c 2097152 /dev/zero > "$cache/downloads/abc--Big.zip.incomplete"\n'
+            "  sleep 4; fi\nexit 0"
+        )
+        os.environ["DOTFILES_TICK"] = "1"
+        os.environ["DOTFILES_STALL"] = "2"
+        try:
+            _, _, proc = self._run_dispatcher("personal", brew_stub=brew)
+        finally:
+            os.environ.pop("DOTFILES_TICK")
+            os.environ.pop("DOTFILES_STALL")
+        self.assertIn("downloading Big.zip: 2 MB", proc.stdout)
+        self.assertIn("no bytes for", proc.stdout)
+
     def test_brew_skips_auto_update_per_call(self) -> None:
         if not IS_DARWIN:
             self.skipTest("brew/cask dispatch branch needs macOS")

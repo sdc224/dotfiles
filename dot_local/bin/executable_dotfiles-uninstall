@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Undo the dotfiles install: remove what the installer added (apps, formulae,
+# mise and its tools, zinit, chezmoi, the checkout, the weekly job) and put
+# back every file chezmoi replaced. Apps that were there before are kept.
+#
+#   dotfiles-uninstall              list what would be undone (changes nothing)
+#   dotfiles-uninstall --yes        do it
+#   dotfiles-uninstall --yes --homebrew   also remove Homebrew, if the installer added it
+#
+# The logic lives in install.sh (so `DOTFILES_FRESH=1` installs can call it
+# too). It runs from a temporary copy because it deletes the checkout.
+set -euo pipefail
+src="$(chezmoi source-path 2>/dev/null || echo "${XDG_DATA_HOME:-$HOME/.local/share}/chezmoi")"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+if [ -f "$src/install.sh" ]; then
+  cp "$src/install.sh" "$tmp/install.sh"
+else
+  curl -fsSL https://raw.githubusercontent.com/sdc224/dotfiles/main/install.sh -o "$tmp/install.sh"
+fi
+bash "$tmp/install.sh" uninstall "$@"

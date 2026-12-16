@@ -23,6 +23,7 @@ CA_VM_PATH="/etc/pki/ca-trust/source/anchors/$CA_NAME"
 KEYCHAIN="${DOTFILES_CA_KEYCHAIN:-/Library/Keychains/System.keychain}"
 EXTRA_CA_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/ca"
 START_TIMEOUT="${DOTFILES_PODMAN_START_TIMEOUT:-300}"
+LEDGER="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/ledger.tsv"
 export PATH="$MISE_DIR/shims:$HOME/.local/bin:$PATH"
 
 problems=0
@@ -89,6 +90,10 @@ init_machine() {
   log="$(mktemp)"
   if podman machine init --rootful --cpus "$cpus" --memory "$mem_mb" --disk-size 100 "$MACHINE" >"$log" 2>&1; then
     ok "machine $MACHINE created"
+    # dotfiles-uninstall removes only machines the setup created.
+    mkdir -p "$(dirname "$LEDGER")"
+    grep -qxF "podman-machine	$MACHINE	" "$LEDGER" 2>/dev/null ||
+      printf 'podman-machine\t%s\t\n' "$MACHINE" >>"$LEDGER"
   else
     bad "could not create the Podman machine" "$(tail -1 "$log")" \
       "podman machine init --rootful $MACHINE   (full log above)"

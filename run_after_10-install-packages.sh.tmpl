@@ -20,6 +20,11 @@ if [ -f "$REPORT" ]; then
   awk -F'\t' '$2 !~ /^(brew|cask|dnf|flatpak|winget)$/' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
 fi
 FAILED=0
+LEDGER="$STATE/ledger.tsv"
+JOURNAL="$STATE/journal"
+# ledger: what dotfiles installed (dotfiles-uninstall removes only these).
+ledger_add() { grep -qxF "$1	$2	" "$LEDGER" 2>/dev/null || printf '%s\t%s\t\n' "$1" "$2" >>"$LEDGER"; }
+journal() { printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" >>"$JOURNAL"; }
 record() { # record <ok|failed|skipped|manual> <backend> <name> <detail>
   printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}" >>"$REPORT"
   case "$1" in
@@ -126,23 +131,60 @@ cask_payload_exists() {
 # (one quiet call per app looked stuck for minutes on a fresh Mac). If the
 # batch fails, what is still missing is retried alone to name each cause.
 brew_batch() {
-  local backend="$1" kind=--formula log now n
+  local backend="$1" kind=--formula log now n ticker label
   shift
   [ "$#" -gt 0 ] || return 0
   [ "$backend" = cask ] && kind=--cask
   echo "  installing $# $([ "$backend" = cask ] && echo apps || echo formulae): $*"
+  local label="packages: $backend $*"
+  journal start "$label"
   log="$(mktemp)"
+  download_ticker &
+  ticker=$!
   if brew install "$kind" ${CASK_ARGS[@]+"${CASK_ARGS[@]}"} "$@" 2>&1 | tee "$log" |
     awk '{ print "      " $0; fflush() }'; [ "${PIPESTATUS[0]}" -eq 0 ]; then
+    kill "$ticker" 2>/dev/null
     for n in "$@"; do record ok "$backend" "$n" "installed"; done
   else
+    kill "$ticker" 2>/dev/null
     now="$(brew list "$kind" -1 2>/dev/null)"
     for n in "$@"; do
       if grep -qx "$n" <<<"$now"; then record ok "$backend" "$n" "installed"
       else run "$backend" "$n" brew install "$kind" ${CASK_ARGS[@]+"${CASK_ARGS[@]}"} "$n"; fi
     done
   fi
+  wait "$ticker" 2>/dev/null
+  # Ledger: everything now installed from this batch was installed by us.
+  now="$(brew list "$kind" -1 2>/dev/null)"
+  for n in "$@"; do
+    grep -qx "$n" <<<"$now" && ledger_add "$([ "$backend" = cask ] && echo cask || echo formula)" "$n"
+  done
+  journal "done" "$label"
   rm -f "$log"
+}
+
+# Every TICK seconds while brew runs: what is downloading and how fast, and a
+# warning when nothing has arrived for STALL seconds (network, VPN, proxy).
+download_ticker() {
+  local dir tick="${DOTFILES_TICK:-20}" stall="${DOTFILES_STALL:-90}" f size last=-1 still=0 t0
+  dir="$(brew --cache 2>/dev/null)/downloads"
+  t0="$(date +%s)"
+  while sleep "$tick"; do
+    f="$(ls -t "$dir"/*.incomplete 2>/dev/null | head -1)"
+    if [ -z "$f" ]; then
+      printf '      … still working (%ss): installing, no download in progress\n' "$(($(date +%s) - t0))"
+      continue
+    fi
+    size="$(($(wc -c <"$f") / 1048576))"
+    if [ "$size" -eq "$last" ]; then still=$((still + tick)); else still=0; fi
+    if [ "$still" -ge "$stall" ]; then
+      printf '      ! no bytes for %ss on %s (%s MB so far): network/VPN/proxy? It retries; Ctrl+C and re-run resumes.\n' \
+        "$still" "$(basename "$f" .incomplete | sed 's/^[0-9a-f]*--//')" "$size"
+    else
+      printf '      … downloading %s: %s MB (%ss)\n' "$(basename "$f" .incomplete | sed 's/^[0-9a-f]*--//')" "$size" "$(($(date +%s) - t0))"
+    fi
+    last="$size"
+  done
 }
 
 echo "dispatcher: profile={{ if .is_work }}work{{ else }}personal{{ end }} os=$OS brew=$BREW_MODE"

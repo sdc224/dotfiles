@@ -29,6 +29,7 @@ SCRIPTS = [
     "run_once_after_40-enable-schedulers.sh.tmpl",
     "run_after_99-summary.sh.tmpl",
     "dot_local/bin/executable_dotfiles-containers",
+    "dot_local/bin/executable_dotfiles-uninstall",
     "dot_local/bin/executable_dotfiles-sync",
     "dot_local/bin/executable_dotfiles-auto-update",
     "dot_local/bin/executable_dotfiles-doctor",
