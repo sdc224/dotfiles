@@ -227,7 +227,6 @@ class LinuxAppsScriptTest(unittest.TestCase):
             "install_grok_build",
             "install_antigravity",
             "install_antigravity_ide",
-            "install_antigravity_cli",
         ):
             self.assertIn(fn, self.TEXT)
 
@@ -723,6 +722,15 @@ class DoctorScriptTest(unittest.TestCase):
                 ),
                 f"ungated mutation: {call}",
             )
+
+    def test_editor_keybinding_rows_name_grok_build_and_zed(self) -> None:
+        # Grok Build keeps Cursor's folder but the row says Grok Build.
+        self.assertIn('IDE_APPS=("VS Code|Code" "Grok Build|Cursor")', self.TEXT)
+        self.assertIn('ok "$label keybindings deployed"', self.TEXT)
+        self.assertNotIn('ok "$app keybindings deployed"', self.TEXT)
+        # Zed's keymap is a chezmoi file, checked only when Zed is installed.
+        self.assertIn("$HOME/.config/zed/keymap.json", self.TEXT)
+        self.assertIn('ok "Zed keybindings deployed"', self.TEXT)
 
     def test_scheduler_enables_itself(self) -> None:
         # No prompt, no flag: a missing scheduler is converged on the spot.

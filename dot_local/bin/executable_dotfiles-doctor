@@ -252,20 +252,34 @@ else
 fi
 
 # 7. IDE keybindings deployed (only for editors already installed).
-for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"; do
+# "Label|user-data folder": Grok Build is the renamed Cursor and keeps
+# Cursor's folder.
+IDE_APPS=("VS Code|Code" "Grok Build|Cursor")
+# Antigravity is personal-only; the work profile never deploys its keys.
+case "$PROFILE" in true/*) ;; *) IDE_APPS+=("Antigravity IDE|Antigravity IDE" "Antigravity|Antigravity") ;; esac
+for entry in "${IDE_APPS[@]}"; do
+  label="${entry%%|*}"
   if [ "$OS" = "Darwin" ]; then
-    dir="$HOME/Library/Application Support/$app/User"
+    dir="$HOME/Library/Application Support/${entry#*|}/User"
   else
-    dir="$HOME/.config/$app/User"
+    dir="$HOME/.config/${entry#*|}/User"
   fi
   if [ -d "$dir" ]; then
     if [ -f "$dir/keybindings.json" ]; then
-      ok "$app keybindings deployed"
+      ok "$label keybindings deployed"
     else
-      warn "$app installed but keybindings.json missing (re-run chezmoi apply)"
+      warn "$label installed but keybindings.json missing (re-run chezmoi apply)"
     fi
   fi
 done
+# Zed reads ~/.config/zed/keymap.json on every OS (chezmoi-managed file).
+if command -v zed >/dev/null 2>&1 || [ -d /Applications/Zed.app ] || [ -d "$HOME/Applications/Zed.app" ] || [ -d "$HOME/.local/zed.app" ]; then
+  if [ -f "$HOME/.config/zed/keymap.json" ]; then
+    ok "Zed keybindings deployed"
+  else
+    warn "Zed installed but ~/.config/zed/keymap.json missing (re-run chezmoi apply)"
+  fi
+fi
 
 # 8. Weekly scheduler: guaranteed ready on every OS. The run_once enabler
 # swallows errors, so a scheduler that is still not loaded here is a

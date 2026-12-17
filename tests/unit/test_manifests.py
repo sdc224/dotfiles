@@ -65,7 +65,7 @@ class LinuxAppsTest(unittest.TestCase):
         self.assertEqual(WORK["linux_apps"]["apps"], [])
         self.assertEqual(
             sorted(PERSONAL["linux_apps"]["apps"]),
-            ["antigravity", "antigravity-cli", "antigravity-ide"],
+            ["antigravity", "antigravity-ide"],
         )
 
 
@@ -132,9 +132,13 @@ class WorkProfileTest(unittest.TestCase):
 
     def test_antigravity_casks_are_personal_only(self) -> None:
         personal = repo.manifest_entries(PERSONAL)["cask"]
-        self.assertEqual(
-            sorted(personal), ["antigravity", "antigravity-cli", "antigravity-ide"]
-        )
+        self.assertEqual(sorted(personal), ["antigravity", "antigravity-ide"])
+
+    def test_antigravity_cli_never_declared(self) -> None:
+        for m in (SHARED, WORK, PERSONAL):
+            entries = repo.manifest_entries(m)
+            for names in entries.values():
+                self.assertNotIn("antigravity-cli", names)
 
     def test_removed_apps_never_declared(self) -> None:
         # Not approved or renamed: IntelliJ, Toolbox, Windsurf, Postman, Cursor.

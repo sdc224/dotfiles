@@ -112,7 +112,6 @@ row "zd ." "Zed (VS Code theme, Material icons)" zed
 row "gb ." "Grok Build desktop" "app:Grok Build|cursor"
 row "grok" "Grok Build terminal agent"
 row "ag / agi" "Antigravity 2.0 / Antigravity IDE" "app:Antigravity|antigravity"
-row "agy" "Antigravity CLI agent"
 
 h "Ghostty keys (Windows Terminal layout)"
 printf '  %-24s %s\n' "Ctrl+C / Ctrl+V" "copy (only with a selection, else interrupt) / paste" \

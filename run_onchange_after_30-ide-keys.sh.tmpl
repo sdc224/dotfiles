@@ -15,14 +15,20 @@ else
 fi
 [ -f "$SRC" ] || { echo "ide-keys: ✗ missing $SRC (re-run tools/gen-keymaps.py)" >&2; exit 1; }
 
-# User-data folder names: VS Code, Grok Build (kept Cursor's folder after the
-# rename), Antigravity IDE, Antigravity 2.0.
-for app in "Code" "Cursor" "Antigravity IDE" "Antigravity"; do
-  dest="$BASE/$app/User"
+# "Label|user-data folder". Grok Build is the renamed Cursor and still reads
+# Cursor's folder, so the label differs from the folder. Antigravity is
+# personal-only. Zed's keymap ships as ~/.config/zed/keymap.json via chezmoi.
+APPS=("VS Code|Code" "Grok Build|Cursor")
+{{- if not .is_work }}
+APPS+=("Antigravity IDE|Antigravity IDE" "Antigravity|Antigravity")
+{{- end }}
+for entry in "${APPS[@]}"; do
+  label="${entry%%|*}"
+  dest="$BASE/${entry#*|}/User"
   mkdir -p "$dest"
   if [ -f "$dest/keybindings.json" ] && ! cmp -s "$SRC" "$dest/keybindings.json"; then
     cp "$dest/keybindings.json" "$dest/keybindings.json.backup.$(date +%Y%m%dT%H%M%S)"
   fi
   cp "$SRC" "$dest/keybindings.json"
-  echo "ide-keys: ✓ $app"
+  echo "ide-keys: ✓ $label"
 done
