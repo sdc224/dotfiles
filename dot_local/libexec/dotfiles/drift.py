@@ -292,13 +292,17 @@ def print_report(d: dict) -> None:
         say(f"\n− removed from the repo on purpose ({len(retired)}):")
         for label, name in retired:
             say(f"    {label:8} {name:32} {REMOVE[label].format(name)}   ({RETIRED[name]})")
-    if d["extra"]:
-        say(f"\n+ installed by hand, not in any manifest ({len(d['extra'])}):")
-        for label, name in d["extra"]:
+    # Blocked and retired items were listed above with their reason; listing
+    # them again here would offer --adopt for something the repo dropped.
+    by_hand = [(lb, n) for lb, n in d["extra"]
+               if not denied(lb, n) and n not in RETIRED]
+    if by_hand:
+        say(f"\n+ installed by hand, not in any manifest ({len(by_hand)}):")
+        for label, name in by_hand:
             say(f"    {label:8} {name:32} remove: {REMOVE[label].format(name)}")
         # Old marker strings kept for scripts that grep them.
         for label in ("brew", "cask", "flatpak"):
-            names = [n for lb, n in d["extra"] if lb == label]
+            names = [n for lb, n in by_hand if lb == label]
             if names:
                 tag = "EXTRA-FLATPAK" if label == "flatpak" else "EXTRA-BREW"
                 say(f"  {tag}:{','.join(names)}")

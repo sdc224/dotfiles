@@ -10,9 +10,11 @@ SCRIPT = REPO / "run_after_05-purge-flagged.sh.tmpl"
 
 STUBS = {
     "uname": 'case "$1" in -s) echo "${STUB_OS:-Darwin}" ;; *) echo arm64 ;; esac',
-    "brew": 'echo "brew $*" >>"$HOME/../calls.log"\n'
-    '[ "$1 $2 $3" = "list --cask zed" ] && [ -f "$HOME/../brew_has_zed" ] && exit 0\n'
-    '[ "$1" = list ] && exit 1\nexit 0',
+    "brew": '[ "$1" = --prefix ] && { echo "$HOME/../brew"; exit 0; }\n'
+    'echo "brew $*" >>"$HOME/../calls.log"\n'
+    '[ "$1" = uninstall ] && [ -f "$HOME/../brew_uninstall_fails" ] && '
+    '{ echo "Error: It seems the App source is not there" >&2; exit 1; }\n'
+    "exit 0",
     "osascript": 'echo "osascript $*" >>"$HOME/../calls.log"',
     "pkill": 'echo "pkill $*" >>"$HOME/../calls.log"; exit 1',
     "defaults": 'echo "defaults $*" >>"$HOME/../calls.log"',
@@ -75,7 +77,7 @@ class PurgeFlaggedTest(unittest.TestCase):
         (self.home / ".local/bin/zed").symlink_to(
             self.home / "Applications/Zed.app/Contents/MacOS/zed"
         )
-        (self.tmp / "brew_has_zed").write_text("")
+        (self.tmp / "brew/Caskroom/zed/1.33.0").mkdir(parents=True)
         proc = self.run_script()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         for rel in MAC_LEFTOVERS:
@@ -90,6 +92,18 @@ class PurgeFlaggedTest(unittest.TestCase):
         self.assertIn("defaults delete dev.zed.Zed", calls)
         self.assertIn("ok\tpurge\tflagged apps", self.report())
         self.assertIn("flagged by endpoint security", proc.stdout)
+
+    def test_failed_brew_uninstall_still_drops_the_cask_record(self) -> None:
+        # The app is already gone, so brew uninstall fails; its record must not
+        # survive (drift would keep reporting zed as installed).
+        (self.tmp / "brew/Caskroom/zed/1.33.0").mkdir(parents=True)
+        (self.tmp / "brew_uninstall_fails").write_text("")
+        proc = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse((self.tmp / "brew/Caskroom/zed").exists())
+        self.assertIn("brew uninstall failed", proc.stdout)
+        self.assertIn("App source is not there", proc.stdout)
+        self.assertIn("brew uninstall --cask --force zed", self.calls())
 
     def test_system_app_and_cli_link_under_root_removed(self) -> None:
         root = self.tmp / "root"
