@@ -190,13 +190,6 @@ class ChezmoiWorkProfileTest(unittest.TestCase):
             self.assertNotIn("IntelliJ", out)
             self.assertNotIn("DarculaCopy", out)
 
-    def test_zed_keymap_per_os(self) -> None:
-        out = render("work", ".config/zed/keymap.json")
-        if IS_DARWIN:
-            self.assertIn("ctrl-", out)  # macOS Windows-style overrides
-        else:
-            self.assertIn("[]", out)
-
     def test_init_template_renders_new_data_keys(self) -> None:
         if CHEZMOI is None:
             self.skipTest("chezmoi not available")
@@ -469,21 +462,21 @@ class DispatcherExecutionTest(unittest.TestCase):
     def test_batch_failure_retries_each_missing_package_alone(self) -> None:
         if not IS_DARWIN:
             self.skipTest("brew/cask dispatch branch needs macOS")
-        # The batch fails; zed alone keeps failing, the rest install alone.
+        # The batch fails; podman-desktop alone keeps failing, the rest install alone.
         brew = (
             'echo "brew $*" >> "$HOME/../calls.log"\n'
             'if [ "$1" = install ]; then\n'
             '  if [ "$#" -gt 3 ]; then echo "Error: batch broke" >&2; exit 1; fi\n'
-            '  case "$*" in *" zed"*) echo "Error: zed download failed" >&2; exit 1 ;; esac\n'
+            '  case "$*" in *" podman-desktop"*) echo "Error: podman-desktop download failed" >&2; exit 1 ;; esac\n'
             "fi\nexit 0"
         )
         calls, home, proc = self._run_dispatcher("personal", brew_stub=brew)
         rows = self._report(home)
         self.assertIn(["ok", "cask", "font-meslo-lg-nerd-font", "installed"], rows)
         failed = {r[2]: r[3] for r in rows if r[0] == "failed"}
-        self.assertEqual(set(failed), {"zed"})
-        self.assertIn("zed download failed", failed["zed"])
-        self.assertIn("brew install --cask zed", calls)
+        self.assertEqual(set(failed), {"podman-desktop"})
+        self.assertIn("podman-desktop download failed", failed["podman-desktop"])
+        self.assertIn("brew install --cask podman-desktop", calls)
         self.assertIn("batch broke", proc.stdout)  # batch output is shown live
 
     def test_installed_packages_go_to_the_ledger_and_journal(self) -> None:
@@ -781,7 +774,7 @@ class SyncCheckTest(unittest.TestCase):
     """Run the real dotfiles-sync --check (drift engine) with stubbed hosts."""
 
     SHARED_CASKS = (
-        "ghostty visual-studio-code zed grok-build-app grok-build "
+        "ghostty visual-studio-code grok-build-app grok-build "
         "font-jetbrains-mono-nerd-font "
         "font-meslo-lg-nerd-font podman-desktop"
     )

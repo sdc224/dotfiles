@@ -46,7 +46,9 @@ def denied(label: str, name: str) -> bool:
 # re-adoption. Multiplexers hijack IDE/agent terminals (VS Code, Grok Build,
 # Claude); Ghostty does tabs and splits.
 RETIRED = {"zellij": "confuses IDE and agent terminals; Ghostty does tabs/splits",
-           "tmux": "confuses IDE and agent terminals; Ghostty does tabs/splits"}
+           "tmux": "confuses IDE and agent terminals; Ghostty does tabs/splits",
+           # Flagged by endpoint security; run_after_05-purge-flagged removes it.
+           "zed": "flagged by endpoint security"}
 
 # Known brew probe failures -> exact fix (keyed by the first 40 chars).
 BREW_FIX = {

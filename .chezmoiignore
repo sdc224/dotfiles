@@ -8,8 +8,6 @@ renovate.json
 install.sh
 tools/
 .chezmoiremove
-# Generated keymap source; deployed through dot_config/zed/keymap.json.tmpl.
-.config/zed/keymap.macos.json
 docs/
 .github/
 bin/

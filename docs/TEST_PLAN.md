@@ -28,7 +28,7 @@ these installs.
 |---|---|---|---|
 | work profile installs mysql (no Toolbox/Postman/IntelliJ) | ✅ | n/a | auto |
 | personal profile installs neovim/distrobox, no work pkgs | ✅/n/a | ✅ | auto + ci-only |
-| shared casks land on mac (ghostty/vscode/zed/grok-build-app/antigravity) | ✅ | n/a | auto |
+| shared casks land on mac (ghostty/vscode/grok-build-app/antigravity) | ✅ | n/a | auto |
 | existing unmanaged app/font skips the cask download | ✅ | n/a | unit + manual |
 | COPR ghostty on Fedora | n/a | ✅ | unit (string) + ci-only |
 | flathub remote ensured, flatpak installs | n/a | ✅ | unit + ci-only |
@@ -115,7 +115,7 @@ scope. Both workflows run Thursday 06:00 UTC (day after Wed brew/mise audit).
 | Managed paths exist (`.zshrc`, mise, ghostty, doctor) | ✅ | ✅ | smoke |
 | Personal dnf apps (`neovim`, `distrobox`, `docker-ce`) | ✅ Fedora | absent | smoke |
 | Ghostty (COPR) on PATH | ✅ Fedora | shared-only | smoke |
-| Shared brew formulae + casks (Ghostty, Zed, Grok Build, Antigravity, fonts, …) | ✅ macOS | ✅ macOS | smoke |
+| Shared brew formulae + casks (Ghostty, Grok Build, Antigravity, fonts, …) | ✅ macOS | ✅ macOS | smoke |
 | Work brew (`mysql`; never Toolbox/Postman/IntelliJ) | absent macOS | ✅ macOS | smoke |
 | `kubectl` via mise | absent | ✅ | smoke |
 | Work DXS rule / personal rule (GEMINI on Linux; Cursor/Claude on macOS) | ✅ | ✅ | smoke |

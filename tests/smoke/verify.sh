@@ -29,9 +29,7 @@ verify_profile() {
   assert_file "$HOME/Programming/Personal"
   assert_file "$HOME/Programming/Playground"
 
-  # Zed (settings + keymap) and Ghostty
-  assert_file "$HOME/.config/zed/settings.json"
-  assert_file "$HOME/.config/zed/keymap.json"
+  # Ghostty
   assert_ok "ghostty config uses Dracula" grep -q '^theme = Dracula' "$HOME/.config/ghostty/config"
 
   # mise owns the CLIs that used to be brew formulae
@@ -119,7 +117,7 @@ verify_macos_common() {
   # Shared casks. Brew may not own the app (MDM/DMG), so check the dispatcher
   # report, which counts apps already installed outside Homebrew.
   local cask
-  for cask in ghostty visual-studio-code zed grok-build-app grok-build \
+  for cask in ghostty visual-studio-code grok-build-app grok-build \
     font-jetbrains-mono-nerd-font font-meslo-lg-nerd-font; do
     assert_report_ok cask "$cask"
   done

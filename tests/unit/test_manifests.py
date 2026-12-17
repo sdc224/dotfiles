@@ -52,7 +52,6 @@ class LinuxAppsTest(unittest.TestCase):
                 [
                     "ghostty",
                     "vscode",
-                    "zed",
                     "grok-build-app",
                     "grok-build",
                 ]
@@ -120,7 +119,6 @@ class WorkProfileTest(unittest.TestCase):
         for cask in (
             "ghostty",
             "visual-studio-code",
-            "zed",
             "grok-build-app",
             "grok-build",
         ):
@@ -133,6 +131,11 @@ class WorkProfileTest(unittest.TestCase):
     def test_antigravity_casks_are_personal_only(self) -> None:
         personal = repo.manifest_entries(PERSONAL)["cask"]
         self.assertEqual(sorted(personal), ["antigravity", "antigravity-ide"])
+
+    def test_flagged_zed_never_declared(self) -> None:
+        # Flagged by endpoint security: gone from every manifest and OS list.
+        for path in sorted((REPO / "dot_config/packages").glob("*.toml")):
+            self.assertNotIn("zed", path.read_text().lower(), path.name)
 
     def test_antigravity_cli_never_declared(self) -> None:
         for m in (SHARED, WORK, PERSONAL):

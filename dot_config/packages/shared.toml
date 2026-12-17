@@ -18,7 +18,6 @@ casks = [
   # Terminal + editors
   "ghostty",
   "visual-studio-code",
-  "zed",
   "grok-build-app",      # Grok Build desktop (formerly Cursor; cask was `cursor`)
   "grok-build",          # Grok Build terminal agent (`grok`)
   # Antigravity is personal-only (personal.toml).
@@ -35,7 +34,7 @@ packages = [
   "git",
   "curl",
   "zsh",
-  "wl-clipboard",  # Wayland clipboard for Ghostty/Zed copy-paste
+  "wl-clipboard",  # Wayland clipboard for Ghostty copy-paste
 ]
 
 [flatpak]
@@ -47,7 +46,6 @@ packages = []
 apps = [
   "ghostty",          # scottames/ghostty COPR (listed on ghostty.org)
   "vscode",           # packages.microsoft.com yum repo
-  "zed",              # zed.dev/install.sh -> ~/.local/zed.app
   "grok-build-app",   # official RPM (package name still `cursor`)
   "grok-build",       # x.ai CLI installer
 ]
@@ -56,5 +54,4 @@ apps = [
 packages = [
   "Git.Git",
   "Microsoft.VisualStudioCode",
-  "ZedIndustries.Zed",
 ]

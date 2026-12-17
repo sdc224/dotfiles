@@ -4,7 +4,6 @@
 Outputs (committed, deployed by run_onchange_after_30-ide-keys.sh.tmpl):
   dot_config/ide/keybindings.macos.json   VS Code family on macOS
   dot_config/ide/keybindings.linux.json   VS Code family on Linux
-  dot_config/zed/keymap.macos.json        Zed on macOS
 
 VS Code family (VS Code, Grok Build, Antigravity IDE) all read
 <config>/User/keybindings.json. The map is:
@@ -14,12 +13,9 @@ VS Code family (VS Code, Grok Build, Antigravity IDE) all read
      swallow the ctrl+k chords), so the Windows meaning always wins.
 macOS cmd+... defaults stay, so both cmd and ctrl work.
 
-Zed on macOS gets Zed's own Linux keymap plus its VS Code base keymap for Linux
-(Zed ships no Windows-only actions there), pinned to the installed release tag.
-
-Usage: tools/gen-keymaps.py [--zed-tag v1.32.0]
-Sources: github.com/codebling/vs-code-default-keybindings (dumped from VS Code
-each release) and github.com/zed-industries/zed/assets/keymaps.
+Usage: tools/gen-keymaps.py
+Source: github.com/codebling/vs-code-default-keybindings (dumped from VS Code
+each release).
 """
 
 from __future__ import annotations
@@ -32,7 +28,6 @@ import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 VSC = "https://raw.githubusercontent.com/codebling/vs-code-default-keybindings/master/{}.keybindings.json"
-ZED = "https://raw.githubusercontent.com/zed-industries/zed/{tag}/assets/keymaps/{path}"
 
 
 def fetch(url: str) -> str:
@@ -43,7 +38,7 @@ def fetch(url: str) -> str:
 
 
 def jsonc(text: str):
-    """Parse JSON with // comments and trailing commas (VS Code/Zed style)."""
+    """Parse JSON with // comments and trailing commas (VS Code style)."""
     out, i, n, in_str = [], 0, len(text), False
     while i < n:
         c = text[i]
@@ -118,9 +113,7 @@ def write_json(path: pathlib.Path, header: str, data) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--zed-tag", default="v1.32.0")
-    args = ap.parse_args()
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
 
     raw_win = fetch(VSC.format("windows"))
     version = re.search(r"Visual Studio Code ([\d.]+)", raw_win)
@@ -131,11 +124,6 @@ def main() -> None:
         data = vscode_map(win, target, os_name)
         write_json(REPO / f"dot_config/ide/keybindings.{os_name}.json",
                    f"Windows-style keybindings for VS Code {vver} family on {os_name}", data)
-
-    zed = jsonc(fetch(ZED.format(tag=args.zed_tag, path="default-linux.json")))
-    zed += jsonc(fetch(ZED.format(tag=args.zed_tag, path="linux/vscode.json")))
-    write_json(REPO / "dot_config/zed/keymap.macos.json",
-               f"Windows-style Zed keymap for macOS (Zed {args.zed_tag} Linux + VS Code base)", zed)
 
 
 if __name__ == "__main__":

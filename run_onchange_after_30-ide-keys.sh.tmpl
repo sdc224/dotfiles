@@ -17,7 +17,7 @@ fi
 
 # "Label|user-data folder". Grok Build is the renamed Cursor and still reads
 # Cursor's folder, so the label differs from the folder. Antigravity is
-# personal-only. Zed's keymap ships as ~/.config/zed/keymap.json via chezmoi.
+# personal-only.
 APPS=("VS Code|Code" "Grok Build|Cursor")
 {{- if not .is_work }}
 APPS+=("Antigravity IDE|Antigravity IDE" "Antigravity|Antigravity")
