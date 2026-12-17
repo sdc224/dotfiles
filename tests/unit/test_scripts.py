@@ -723,6 +723,55 @@ class DoctorScriptTest(unittest.TestCase):
                 f"ungated mutation: {call}",
             )
 
+    def _section(self, start: str, end: str) -> str:
+        return self.TEXT[self.TEXT.index(start) : self.TEXT.index(end)]
+
+    def test_personal_identity_probe_uses_a_repo_inside_personal(self) -> None:
+        # Global email is the work one; includeIf gitdir supplies the personal
+        # one only inside a repo. The check must not read the global value.
+        import tempfile
+
+        body = self._section("# 10. Git identity", "# 11. Ghostty")
+        with tempfile.TemporaryDirectory() as home:
+            h = pathlib.Path(home)
+            (h / "Programming/Personal").mkdir(parents=True)
+            (h / "personal.gitconfig").write_text("[user]\n  email = me@example.com\n")
+            (h / ".gitconfig").write_text(
+                "[user]\n  email = me@work.example\n"
+                '[includeIf "gitdir:~/Programming/Personal/"]\n'
+                f"  path = {h}/personal.gitconfig\n"
+            )
+            script = (
+                'ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; fail(){ echo "FAIL $*"; }\n'
+                + body
+            )
+            env = {
+                "HOME": home,
+                "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+            }
+            out = subprocess.run(
+                ["bash", "-c", script],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            self.assertIn(
+                "OK git identity in ~/Programming/Personal: me@example.com", out
+            )
+            self.assertEqual(list((h / "Programming/Personal").iterdir()), [])
+
+    def test_failed_chezmoi_status_is_not_reported_clean(self) -> None:
+        body = self._section(
+            "if command -v chezmoi &>/dev/null; then\n  # Empty",
+            '  else\n    say "-- drift details:"',
+        )
+        self.assertIn("chezmoi status failed", body)
+        self.assertIn("dotfiles-init", body)
+        self.assertLess(
+            body.index("chezmoi status failed"), body.index('ok "chezmoi status clean"')
+        )
+
     def test_editor_keybinding_rows_name_grok_build_and_zed(self) -> None:
         # Grok Build keeps Cursor's folder but the row says Grok Build.
         self.assertIn('IDE_APPS=("VS Code|Code" "Grok Build|Cursor")', self.TEXT)
@@ -871,3 +920,28 @@ class HelpScriptTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GhLoginTest(unittest.TestCase):
+    TEXT = read("dot_local/bin/executable_dotfiles-gh-login.tmpl")
+
+    def _login_of(self, stub: str) -> subprocess.CompletedProcess:
+        start = self.TEXT.index("login_of() {")
+        fn = self.TEXT[start : self.TEXT.index("\n}\n", start) + 3]
+        script = f"gh() {{ {stub}; }}\n{fn}\nlogin_of example.com"
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+
+    def test_401_body_is_not_an_account(self) -> None:
+        # gh prints the API error JSON on stdout for a 401 and exits 1.
+        stub = 'echo \'{"message":"Must authenticate to access this API.","status":"401"}\'; return 1'
+        res = self._login_of(stub)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(res.stdout, "")
+
+    def test_error_text_with_zero_exit_is_not_an_account(self) -> None:
+        res = self._login_of('echo "HTTP 401: Bad credentials"')
+        self.assertEqual(res.stdout, "")
+
+    def test_successful_login_is_returned(self) -> None:
+        res = self._login_of("echo sdc224")
+        self.assertEqual(res.stdout.strip(), "sdc224")
