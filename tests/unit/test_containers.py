@@ -56,7 +56,9 @@ case "$1 $2" in
 "context create" | "context update")
   for a in "$@"; do case "$a" in host=*) echo "${a#host=}" >"$ST/ctx" ;; esac; done ;;
 "context use") echo "$3" >"$ST/cur" ;;
-"context show") cat "$ST/cur" 2>/dev/null ;;
+"context show")
+  # Real docker: DOCKER_HOST overrides the current context ("default").
+  if [ -n "${DOCKER_HOST:-}" ]; then echo default; else cat "$ST/cur" 2>/dev/null; fi ;;
 "info "*) exit 0 ;;
 "version "*) echo 6.2.1 ;;
 esac
@@ -172,6 +174,21 @@ class ContainersScriptTest(unittest.TestCase):
         check = self.run_script("check")
         self.assertEqual(check.returncode, 1)
         self.assertIn("Podman Desktop may not find podman", check.stdout)
+
+    def test_check_passes_with_zshrc_docker_host(self) -> None:
+        # zshrc exports DOCKER_HOST at the machine socket; a shell-run check
+        # must not read that as "context not current".
+        self.run_script("setup", DOCKER_HOST=f"unix://{SOCK}")
+        check = self.run_script("check", DOCKER_HOST=f"unix://{SOCK}")
+        self.assertEqual(check.returncode, 0, check.stdout)
+        self.assertIn("docker CLI uses the podman context", check.stdout)
+
+    def test_check_flags_docker_host_pointing_elsewhere(self) -> None:
+        self.run_script("setup")
+        check = self.run_script("check", DOCKER_HOST="tcp://10.0.0.1:2375")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("DOCKER_HOST points away from Podman", check.stdout)
+        self.assertIn("docker CLI uses the podman context", check.stdout)
 
     def test_setup_is_idempotent(self) -> None:
         self.run_script("setup")
