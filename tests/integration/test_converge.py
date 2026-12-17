@@ -13,6 +13,7 @@ branches are skipped with a clear reason.
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -1160,6 +1161,67 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("stale", proc.stdout)
         self.assertIn("drift-detected", proc.stdout)
         self.assertIn("log shows problems", proc.stdout)
+
+    def _doctor_on_real_update_log(self, sync_body: str, stubs: dict[str, str]):
+        """Let the real auto-update write status + log, then run the real doctor
+        on exactly those files (hand-written logs hid a false positive)."""
+        proc, home = AutoUpdateTest()._run_auto_update(
+            ["--force"], None, stub_bodies={"dotfiles-sync": sync_body, **stubs}
+        )
+        share = home / ".local/share"
+        return proc, self._run_doctor(
+            status_body=(share / "dotfiles-update.status").read_text(),
+            log_body=(share / "dotfiles-update.log").read_text(),
+        )[0]
+
+    @staticmethod
+    def _real_sync_line(prefix: str) -> str:
+        # Taken from drift.py itself, so a reworded message is still covered.
+        src = (REPO / "dot_local/libexec/dotfiles/drift.py").read_text()
+        m = re.search(r'say\(f?"(' + re.escape(prefix) + r'[^"]*)"\)', src)
+        assert m, f"drift.py no longer prints {prefix!r}"
+        return m.group(1)
+
+    def test_real_clean_update_log_reads_clean(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/launchctl doctor branch needs macOS")
+        ok_line = self._real_sync_line("✓ no drift detected")
+        upd, doc = self._doctor_on_real_update_log(
+            f'echo "{ok_line}"\nexit 0', {"uname": "echo Darwin"}
+        )
+        self.assertEqual(upd.returncode, 0, upd.stderr)
+        self.assertIn("last run reported no drift", doc.stdout)
+        self.assertIn("update log clean", doc.stdout)
+        self.assertNotIn("log shows problems", doc.stdout)
+
+    def test_real_failed_update_log_surfaces_cause(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/launchctl doctor branch needs macOS")
+        ok_line = self._real_sync_line("✓ no drift detected")
+        upd, doc = self._doctor_on_real_update_log(
+            f'echo "{ok_line}"\nexit 0',
+            {
+                "uname": "echo Darwin",
+                "brew": 'if [ "$1" = upgrade ]; then\n'
+                '  echo "Error: zed: Download failed for zed." >&2; exit 1\nfi\nexit 0',
+            },
+        )
+        self.assertEqual(upd.returncode, 1)
+        self.assertIn("log shows problems", doc.stdout)
+        self.assertIn("Error: zed: Download failed", doc.stdout)
+        self.assertIn("auto-update: failed (1): brew upgrade", doc.stdout)
+        self.assertNotIn("no drift detected", doc.stdout.split("log shows problems")[1])
+
+    def test_real_drift_update_log_surfaces_drift(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/launchctl doctor branch needs macOS")
+        upd, doc = self._doctor_on_real_update_log(
+            'echo "+ installed by hand, not in any manifest (1):"\nexit 1',
+            {"uname": "echo Darwin"},
+        )
+        self.assertIn("drift=drift-", doc.stdout)
+        self.assertIn("log shows problems", doc.stdout)
+        self.assertIn("auto-update: drift detected", doc.stdout)
 
     def test_fresh_status_and_clean_log_pass(self) -> None:
         if not IS_DARWIN:
