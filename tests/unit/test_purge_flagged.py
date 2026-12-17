@@ -105,6 +105,27 @@ class PurgeFlaggedTest(unittest.TestCase):
         self.assertIn("App source is not there", proc.stdout)
         self.assertIn("brew uninstall --cask --force zed", self.calls())
 
+    def test_finds_brew_off_path_like_the_dispatcher(self) -> None:
+        # chezmoi scripts run without /opt/homebrew/bin on PATH; the purge
+        # must still see brew's zed record (it once skipped it silently).
+        (self.bin / "brew").unlink()
+        userbrew = self.home / ".homebrew/bin/brew"
+        userbrew.parent.mkdir(parents=True)
+        userbrew.write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$1" in\n'
+            f'  shellenv) echo "export PATH={userbrew.parent}:\\$PATH" ;;\n'
+            '  --prefix) echo "$HOME/.homebrew" ;;\n'
+            '  *) echo "brew $*" >>"$HOME/../calls.log" ;;\n'
+            "esac\n"
+        )
+        userbrew.chmod(0o755)
+        (self.home / ".homebrew/Caskroom/zed/1.33.0").mkdir(parents=True)
+        proc = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("brew uninstall --cask --zap --force zed", self.calls())
+        self.assertFalse((self.home / ".homebrew/Caskroom/zed").exists())
+
     def test_system_app_and_cli_link_under_root_removed(self) -> None:
         root = self.tmp / "root"
         app = root / "Applications/Zed.app/Contents/MacOS/zed"

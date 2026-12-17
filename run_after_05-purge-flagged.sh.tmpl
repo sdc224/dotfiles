@@ -16,6 +16,22 @@ mkdir -p "$STATE"
 removed=0
 left=()
 
+# chezmoi runs scripts without the login PATH, so find brew the way the
+# package dispatcher does: PATH (unless it is the Intel leftover on Apple
+# Silicon), then the native prefix, then the per-user ~/.homebrew.
+if [ "$(uname -s)" = Darwin ]; then
+  if [ "$(sysctl -in hw.optional.arm64 2>/dev/null)" = "1" ]; then native=/opt/homebrew; else native=/usr/local; fi
+  cur="$(command -v brew 2>/dev/null || true)"
+  if [ -z "$cur" ] || { [ "$native" = /opt/homebrew ] && [ "$cur" = /usr/local/bin/brew ]; }; then
+    for b in "$ROOT$native/bin/brew" "$HOME/.homebrew/bin/brew"; do
+      if [ -x "$b" ]; then
+        eval "$("$b" shellenv)"
+        break
+      fi
+    done
+  fi
+fi
+
 gone() { # gone <path>...: delete each path that exists
   local p
   for p in "$@"; do
