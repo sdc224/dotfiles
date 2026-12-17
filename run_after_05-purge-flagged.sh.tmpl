@@ -43,12 +43,23 @@ purge_zed() {
     [ -e "$p" ] && found=1
   done
   command -v zed >/dev/null 2>&1 && found=1
+  local caskroom=""
+  command -v brew >/dev/null 2>&1 && caskroom="$(brew --prefix 2>/dev/null)/Caskroom/zed"
+  [ -n "$caskroom" ] && [ -d "$caskroom" ] && found=1
   [ "$found" = 1 ] || return 0
   echo "purge-flagged: Zed is flagged by endpoint security; removing it and its leftovers"
   quit_app "$id" zed
-  if command -v brew >/dev/null 2>&1 && brew list --cask zed >/dev/null 2>&1; then
-    brew uninstall --cask --zap --force zed >/dev/null 2>&1 &&
-      echo "purge-flagged: brew uninstalled the zed cask (with zap)"
+  if [ -n "$caskroom" ] && [ -d "$caskroom" ]; then
+    # With the app already gone (blocked or deleted), uninstall can fail and
+    # leave brew's record behind, which drift then reports as installed.
+    local out
+    if out="$(brew uninstall --cask --zap --force zed 2>&1)" ||
+      out="$(brew uninstall --cask --force zed 2>&1)"; then
+      echo "purge-flagged: brew uninstalled the zed cask"
+    else
+      echo "purge-flagged: brew uninstall failed ($(printf '%s' "$out" | grep -m1 -i error)); dropping its record"
+    fi
+    gone "$caskroom"
   fi
   if [ "$(uname -s)" = Darwin ]; then
     defaults delete "$id" >/dev/null 2>&1 || true

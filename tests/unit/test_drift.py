@@ -138,6 +138,34 @@ class RetiredToolsTest(unittest.TestCase):
         self.assertIn("mise uninstall --all zellij", text)
         self.assertIn("confuses IDE and agent terminals", text)
 
+    def test_retired_tool_not_repeated_as_installed_by_hand(self) -> None:
+        text = self._report()
+        hand = text.split("+ installed by hand", 1)[1]
+        self.assertIn("htop", hand)
+        self.assertNotIn("zellij", hand)
+        self.assertIn("installed by hand, not in any manifest (1)", text)
+
+    def test_only_retired_extras_offer_no_adopt(self) -> None:
+        d = {
+            "os": "darwin",
+            "repo": "/r",
+            "profile": "work",
+            "files_edited": [],
+            "files_pending": [],
+            "missing": [],
+            "extra": [("cask", "zed")],
+            "failed": [],
+            "notes": [],
+            "probe_errors": [],
+        }
+        lines: list[str] = []
+        with mock.patch("builtins.print", side_effect=lines.append):
+            drift.print_report(d)
+        text = "\n".join(lines)
+        self.assertIn("flagged by endpoint security", text)
+        self.assertNotIn("installed by hand", text)
+        self.assertNotIn("--adopt", text)
+
     def test_adopt_never_suggests_retired_tools(self) -> None:
         repo = pathlib.Path(tempfile.mkdtemp())
         d = {
