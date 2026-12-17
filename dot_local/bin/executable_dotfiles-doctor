@@ -344,7 +344,11 @@ if [ -f "$LOG" ]; then
     on { buf = buf $0 "\n" }
     END { printf "%s", buf }' "$LOG" 2>/dev/null || true)"
   [ -n "$RUN_LOG" ] || RUN_LOG="$(tail -n 200 "$LOG" 2>/dev/null || true)"
-  HITS="$(printf '%s\n' "$RUN_LOG" | grep -aiE "drift detected|NOT opening a PR|error:|failed|Traceback" | grep -av "drift-pr-opened" | tail -5 || true)"
+  # Only the updater's own failure lines, tool errors and tracebacks: a bare
+  # "drift detected" also matches the success line "✓ no drift detected".
+  HITS="$(printf '%s\n' "$RUN_LOG" |
+    grep -aiE "auto-update: (failed|drift detected|skipping brew upgrade|no PR|sync PR failed)|NOT opening a PR|(^|[^[:alnum:]])error:|Traceback" |
+    grep -av "drift-pr-opened" | tail -5 || true)"
   if [ -n "$HITS" ]; then
     warn "update log shows problems (run ${LAST:-unknown}; re-run now: dotfiles-auto-update --force):"
     printf '%s\n' "$HITS" | while read -r hit; do say "    log: $hit"; done
