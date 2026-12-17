@@ -82,7 +82,6 @@ class ChezmoiIgnoreTest(unittest.TestCase):
             "install.sh",
             "tools/",
             ".chezmoiremove",
-            ".config/zed/keymap.macos.json",
         ):
             self.assertIn(entry, text)
 

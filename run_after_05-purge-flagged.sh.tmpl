@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Apps the company's endpoint security flags. They are removed from the repo
+# AND from the machine, with every leftover (app, CLI link, settings, caches,
+# saved state, downloaded installers), so no startup popup remains.
+# Runs on every apply; quiet when there is nothing to remove.
+# To flag another app: drop it from the manifests, then add a purge_<name>
+# function and its line at the bottom.
+set -uo pipefail
+
+# System locations are under ROOT (tests point it at a scratch dir).
+ROOT="${DOTFILES_PURGE_ROOT:-}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE/report.tsv"
+mkdir -p "$STATE"
+[ -f "$REPORT" ] && awk -F'\t' '$2 != "purge"' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+removed=0
+left=()
+
+gone() { # gone <path>...: delete each path that exists
+  local p
+  for p in "$@"; do
+    [ -e "$p" ] || [ -L "$p" ] || continue
+    if rm -rf "$p" 2>/dev/null; then
+      echo "purge-flagged: removed $p"
+      removed=$((removed + 1))
+    else
+      left+=("$p")
+    fi
+  done
+}
+
+quit_app() { # quit_app <bundle id> <process name>
+  if [ "$(uname -s)" = Darwin ]; then
+    osascript -e "tell application id \"$1\" to quit" >/dev/null 2>&1 || true
+  fi
+  pkill -x "$2" >/dev/null 2>&1 || true
+}
+
+purge_zed() {
+  local id=dev.zed.Zed found=0 p
+  for p in "$ROOT/Applications/Zed.app" "$HOME/Applications/Zed.app" "$HOME/.local/zed.app" \
+    "$HOME/.config/zed" "$HOME/.local/share/zed" "$HOME/Library/Application Support/Zed"; do
+    [ -e "$p" ] && found=1
+  done
+  command -v zed >/dev/null 2>&1 && found=1
+  [ "$found" = 1 ] || return 0
+  echo "purge-flagged: Zed is flagged by endpoint security; removing it and its leftovers"
+  quit_app "$id" zed
+  if command -v brew >/dev/null 2>&1 && brew list --cask zed >/dev/null 2>&1; then
+    brew uninstall --cask --zap --force zed >/dev/null 2>&1 &&
+      echo "purge-flagged: brew uninstalled the zed cask (with zap)"
+  fi
+  if [ "$(uname -s)" = Darwin ]; then
+    defaults delete "$id" >/dev/null 2>&1 || true
+    gone "$ROOT/Applications/Zed.app" "$HOME/Applications/Zed.app" \
+      "$HOME/Library/Application Support/Zed" \
+      "$HOME/Library/Caches/Zed" "$HOME/Library/Caches/$id" \
+      "$HOME/Library/Logs/Zed" \
+      "$HOME/Library/Preferences/$id.plist" \
+      "$HOME/Library/Saved Application State/$id.savedState" \
+      "$HOME/Library/HTTPStorages/$id" "$HOME/Library/HTTPStorages/$id.binarycookies" \
+      "$HOME/Library/WebKit/$id"
+    for p in "$HOME"/Library/Caches/Homebrew/downloads/*--Zed-*.dmg \
+      "$HOME"/Library/Caches/Homebrew/Cask/zed--*; do
+      gone "$p"
+    done
+  else
+    gone "$HOME/.local/zed.app" "$HOME/.local/share/applications/$id.desktop" \
+      "$HOME/.cache/zed" "$HOME/.local/state/zed"
+  fi
+  gone "$HOME/.config/zed" "$HOME/.local/share/zed" "$HOME/.local/bin/zed"
+  # The CLI link "Install CLI" may have put in a shared bin.
+  for p in "$ROOT/usr/local/bin/zed" "$ROOT/opt/homebrew/bin/zed"; do
+    [ -L "$p" ] && case "$(readlink "$p")" in *Zed.app* | *zed.app*) gone "$p" ;; esac
+  done
+}
+
+purge_zed
+
+if [ "${#left[@]}" -gt 0 ]; then
+  echo "purge-flagged: ✗ could not remove (owned by another user):" >&2
+  printf '    %s\n' "${left[@]}" >&2
+  echo "  fix: sudo rm -rf <path> for each, or ask IT to remove it" >&2
+  printf 'failed\tpurge\tflagged apps\tcould not remove: %s (sudo rm -rf it)\n' "${left[*]}" >>"$REPORT"
+elif [ "$removed" -gt 0 ]; then
+  echo "purge-flagged: ✓ flagged apps removed ($removed items)"
+  printf 'ok\tpurge\tflagged apps\tremoved %s items\n' "$removed" >>"$REPORT"
+fi
+exit 0

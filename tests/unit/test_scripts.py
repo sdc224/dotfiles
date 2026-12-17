@@ -222,7 +222,6 @@ class LinuxAppsScriptTest(unittest.TestCase):
         for fn in (
             "install_ghostty",
             "install_vscode",
-            "install_zed",
             "install_grok_build_app",
             "install_grok_build",
             "install_antigravity",
@@ -811,14 +810,13 @@ class DoctorScriptTest(unittest.TestCase):
             body.index("chezmoi status failed"), body.index('ok "chezmoi status clean"')
         )
 
-    def test_editor_keybinding_rows_name_grok_build_and_zed(self) -> None:
+    def test_editor_keybinding_rows_name_grok_build(self) -> None:
         # Grok Build keeps Cursor's folder but the row says Grok Build.
         self.assertIn('IDE_APPS=("VS Code|Code" "Grok Build|Cursor")', self.TEXT)
         self.assertIn('ok "$label keybindings deployed"', self.TEXT)
         self.assertNotIn('ok "$app keybindings deployed"', self.TEXT)
-        # Zed's keymap is a chezmoi file, checked only when Zed is installed.
-        self.assertIn("$HOME/.config/zed/keymap.json", self.TEXT)
-        self.assertIn('ok "Zed keybindings deployed"', self.TEXT)
+        # Zed is flagged and purged; doctor never reports on it.
+        self.assertNotIn("zed", self.TEXT.lower())
 
     def test_scheduler_enables_itself(self) -> None:
         # No prompt, no flag: a missing scheduler is converged on the spot.

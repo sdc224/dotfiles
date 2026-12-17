@@ -61,7 +61,7 @@ While it runs:
 
 ### Undo: `dotfiles-uninstall`
 
-The installer keeps a ledger (`~/.local/state/dotfiles/ledger.tsv`) of what it added: apps and formulae it installed (never ones that were already there), mise and its tools, zinit, chezmoi, the checkout, the Podman machine, and a backup of every file chezmoi replaced. It also records every file and folder that appeared during the dotfiles step under `~/.config`, `~/.local`, the AI tool folders and the editors' settings folders (VS Code, Cursor, Antigravity, Zed), so the undo removes those too; folders go only once they are empty. Data apps write later (shell history, caches outside mise) is left alone.
+The installer keeps a ledger (`~/.local/state/dotfiles/ledger.tsv`) of what it added: apps and formulae it installed (never ones that were already there), mise and its tools, zinit, chezmoi, the checkout, the Podman machine, and a backup of every file chezmoi replaced. It also records every file and folder that appeared during the dotfiles step under `~/.config`, `~/.local`, the AI tool folders and the editors' settings folders (VS Code, Cursor, Antigravity), so the undo removes those too; folders go only once they are empty. Data apps write later (shell history, caches outside mise) is left alone.
 
 ```bash
 dotfiles-uninstall                  # list what would be undone; changes nothing
@@ -128,7 +128,7 @@ OS-specific notes (Ghostty COPR, launchd vs systemd, Docker stance, …) stay in
 |---|---|---|
 | once | `run_once_before_00-bootstrap` | Same functions as `install.sh` (host report, preflight, Homebrew, mise, zinit) + Linux Nerd Fonts |
 | every apply | `run_after_10-install-packages` | Merges `shared.toml` + `work.toml` *or* `personal.toml`, installs what is missing via the host's backend; present packages are a fast no-op, so a skipped install heals on the next apply |
-| every apply | `run_after_15-linux-apps` | Linux only: Ghostty (COPR), VS Code (Microsoft repo), Zed, Grok Build (RPM/DEB), Antigravity 2.0 + IDE (official tarballs), Grok/Antigravity CLIs |
+| every apply | `run_after_15-linux-apps` | Linux only: Ghostty (COPR), VS Code (Microsoft repo), Grok Build (RPM/DEB), Antigravity 2.0 + IDE (official tarballs), Grok/Antigravity CLIs |
 | every apply | `run_after_20-mise-install` | `mise install` for runtimes + CLIs (no-op when current) |
 | once | `run_once_after_25-workspace` | Creates `~/Programming/{Personal,Work,Playground}`, seeds zoxide |
 | on change | `run_onchange_after_30-ide-keys` | Deploys the generated Windows-style keymap to VS Code, Grok Build, Antigravity IDE and Antigravity |
@@ -282,7 +282,7 @@ Host install path for Ghostty (cask, COPR, winget, …) is owned by the package 
 
 **Atuin** owns `Ctrl+R`: a SQLite-backed history search (filter by status, directory, time). Config: `dot_config/atuin/config.toml`.
 
-**Keys in the prompt** are bound from terminfo plus the raw sequences Ghostty, VS Code, Zed and tmux send, so they work in every terminal:
+**Keys in the prompt** are bound from terminfo plus the raw sequences Ghostty, VS Code and tmux send, so they work in every terminal:
 
 | Key | Action |
 |---|---|
@@ -329,7 +329,6 @@ How to use each tool, what it replaces and why: [`docs/TOOLS.md`](docs/TOOLS.md)
 | Alias | App |
 |---|---|
 | `code` | VS Code |
-| `zd` | Zed |
 | `gb` | Grok Build desktop (formerly Cursor) |
 | `ag` / `agi` | Antigravity 2.0 / Antigravity IDE |
 | `slack` / `discord` / `obsidian` | same pattern |
@@ -367,13 +366,8 @@ How to use each tool, what it replaces and why: [`docs/TOOLS.md`](docs/TOOLS.md)
 `tools/gen-keymaps.py` builds the keymaps from the vendors' own defaults, so nothing is hand-maintained or half-mapped:
 
 - **VS Code family** (VS Code, Grok Build, Antigravity IDE, Antigravity): every default **Windows** binding the host OS lacks, plus a removal for each macOS default (e.g. `ctrl+k` deleteAllRight, `ctrl+f` cursorRight) that would shadow the Windows meaning. Output: `dot_config/ide/keybindings.{macos,linux}.json` (~770 entries on macOS). `Cmd` shortcuts keep working too.
-- **Zed**: `base_keymap: "VSCode"`, and on macOS `keymap.json` is Zed's own Linux + VS Code keymap from the installed release tag.
 
-Regenerate after a VS Code/Zed release: `tools/gen-keymaps.py --zed-tag vX.Y.Z`. `run_onchange_after_30-ide-keys` deploys and keeps a timestamped backup when your file differed.
-
-### Zed
-
-`dot_config/zed/settings.json`: VS Code Dark+ theme (`vscode-dark-plus` extension), Material Icon Theme, VS Code panel layout (explorer/git left, AI right, terminal bottom), minimap, format on save, telemetry off. Extensions install automatically on first launch.
+Regenerate after a VS Code release: `tools/gen-keymaps.py`. `run_onchange_after_30-ide-keys` deploys and keeps a timestamped backup when your file differed.
 
 ---
 
@@ -552,7 +546,6 @@ Then push, and on each machine: `chezmoi update -v`. Manifest hashes re-trigger 
 | `dot_config/ghostty/config` | `~/.config/ghostty/config` | GPU terminal |
 | `dot_config/atuin/config.toml` | `~/.config/atuin/config.toml` | History DB UI |
 | `dot_config/ide/keybindings.{macos,linux}.json` | IDE User dirs | Generated Windows-style keys |
-| `dot_config/zed/*` | `~/.config/zed/` | Zed settings + keymap |
 | `dot_config/git/*.gitconfig.tmpl` | `~/.config/git/` | Per-folder git identities |
 | `install.sh` | (not deployed) | Bootstrap + preflight |
 | `dot_config/skills/*` | `~/.config/skills` + IDE symlinks | Personal agent skills |

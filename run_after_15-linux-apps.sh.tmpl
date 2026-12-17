@@ -69,8 +69,6 @@ install_vscode() {
   esac
 }
 
-install_zed() { curl -fsSL https://zed.dev/install.sh | sh; }
-
 # Grok Build desktop is the renamed Cursor: same update server, package `cursor`.
 install_grok_build_app() {
   case "$PKG" in
@@ -124,7 +122,6 @@ for app in $APPS; do
   case "$app" in
     ghostty) attempt ghostty "have ghostty" install_ghostty ;;
     vscode) attempt vscode "have code" install_vscode ;;
-    zed) attempt zed "have zed" install_zed ;;
     grok-build-app) attempt grok-build-app "have cursor || rpm -q cursor || dpkg -s cursor" install_grok_build_app ;;
     grok-build) attempt grok-build "have grok || [ -x \"\$HOME/.grok/bin/grok\" ]" install_grok_build_cli ;;
     antigravity) attempt antigravity "[ -x \"\$HOME/.local/bin/antigravity\" ]" install_antigravity ;;

@@ -11,7 +11,7 @@
 #    Yes -> generic manifests:
 #      macOS: dot_config/packages/shared.toml or work.toml [cask] / [brew]
 #      Fedora: [dnf] / [flatpak]  |  Windows: [winget]
-#    Examples: ghostty, vscode, zed, grok-build-app, antigravity, fonts, duti.
+#    Examples: ghostty, vscode, grok-build-app, antigravity, fonts, duti.
 #    Linux GUI apps without a distro package: [linux_apps] (named installers).
 #    Not approved, never add: JetBrains Toolbox/IntelliJ, Postman, Docker Desktop.
 #    (slack, zoom are MDM-provided, never in manifests.)

@@ -108,7 +108,6 @@ row "Podman Desktop" "GUI: containers, images, volumes, Kubernetes (kind)" "app:
 
 h "Editors (same Windows-style keys everywhere)"
 row "code ." "VS Code" code
-row "zd ." "Zed (VS Code theme, Material icons)" zed
 row "gb ." "Grok Build desktop" "app:Grok Build|cursor"
 row "grok" "Grok Build terminal agent"
 row "ag / agi" "Antigravity 2.0 / Antigravity IDE" "app:Antigravity|antigravity"

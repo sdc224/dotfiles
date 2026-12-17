@@ -37,7 +37,7 @@ jobs:
 
       - name: Free disk space
         run: |
-          # Large casks (Grok Build, Antigravity, Zed, …) need headroom on GHA macOS images.
+          # Large casks (Grok Build, Antigravity, …) need headroom on GHA macOS images.
           df -h /
           brew cleanup -s || true
           rm -rf "$(brew --cache)" || true

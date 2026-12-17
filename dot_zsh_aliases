@@ -21,7 +21,6 @@ _gui_launch() {
 
 # Editors (all use the same Windows-style keymap)
 alias code='_gui_launch code'
-alias zd='_gui_launch zed'
 alias ag='_gui_launch antigravity'          # Antigravity 2.0 (agent manager)
 alias agi='_gui_launch antigravity-ide'     # Antigravity IDE
 # Grok Build desktop (formerly Cursor). Its CLI launcher is still `cursor`.

@@ -487,7 +487,7 @@ snapshot_roots() {
   local as="$HOME/Library/Application Support"
   for r in "$HOME/.config" "$HOME/.cursor" "$HOME/.claude" "$HOME/.gemini" "$HOME/.codex" \
     "$HOME/.local" "$HOME/.docker" "$HOME/Library/LaunchAgents" \
-    "$as/Code" "$as/Cursor" "$as/Antigravity" "$as/Antigravity IDE" "$as/Zed"; do
+    "$as/Code" "$as/Cursor" "$as/Antigravity" "$as/Antigravity IDE"; do
     [ -e "$r" ] && printf '%s\n' "$r"
   done
   return 0

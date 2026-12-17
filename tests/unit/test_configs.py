@@ -70,8 +70,9 @@ class AliasesTest(unittest.TestCase):
 
     def test_gui_launcher_silences_electron(self) -> None:
         self.assertIn("_gui_launch", self.TEXT)
-        for app in ("code", "zd", "ag", "agi"):
+        for app in ("code", "ag", "agi"):
             self.assertIn(f"alias {app}=", self.TEXT)
+        self.assertNotIn("alias zd=", self.TEXT)  # Zed is flagged and purged
 
     def test_rust_replacements_guarded(self) -> None:
         for tool in ("eza", "bat", "procs", "btm", "duf", "dust", "delta"):
@@ -133,35 +134,6 @@ class KeybindingsTest(unittest.TestCase):
             self.assertIn(pair, pairs)
         # macOS emacs-style ctrl+f (cursorRight) is removed so ctrl+f finds.
         self.assertIn(("ctrl+f", "-cursorRight"), pairs)
-
-
-class ZedConfigTest(unittest.TestCase):
-    SETTINGS = "dot_config/zed/settings.json"
-
-    def test_settings_is_jsonc_with_vscode_look(self) -> None:
-        data = read_jsonc(self.SETTINGS)
-        self.assertEqual(data["base_keymap"], "VSCode")
-        self.assertEqual(data["theme"]["dark"], "VScode Dark Plus")
-        self.assertEqual(data["icon_theme"], "Material Icon Theme")
-        extensions = data["auto_install_extensions"]
-        self.assertTrue(extensions["vscode-dark-plus"])
-        self.assertTrue(extensions["material-icon-theme"])
-
-    def test_keymap_template_per_os(self) -> None:
-        text = read("dot_config/zed/keymap.json.tmpl")
-        self.assertIn('eq .chezmoi.os "darwin"', text)
-        self.assertIn('include "dot_config/zed/keymap.macos.json"', text)
-        self.assertTrue((REPO / "dot_config/zed/keymap.macos.json").is_file())
-        # Linux branch: a // comment, then an empty JSON list.
-        linux = text.split("{{- else -}}", 1)[1]
-        self.assertTrue(linux.lstrip().startswith("//"))
-        code = "\n".join(
-            line for line in linux.splitlines() if not line.strip().startswith("//")
-        )
-        self.assertEqual(json.loads(code.replace("{{ end -}}", "").strip()), [])
-
-    def test_macos_keymap_parses(self) -> None:
-        self.assertIsInstance(read_jsonc("dot_config/zed/keymap.macos.json"), list)
 
 
 class AtuinTest(unittest.TestCase):
