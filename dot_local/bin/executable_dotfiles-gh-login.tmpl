@@ -25,7 +25,12 @@ if ! command -v gh >/dev/null 2>&1; then
 fi
 
 login_of() { # current account for a host, empty if logged out
-  gh api --hostname "$1" user -q .login 2>/dev/null || true
+  # On 401 gh prints the error JSON to stdout and exits non-zero; only a
+  # successful call that prints a GitHub login (letters, digits, -) counts.
+  local out
+  out="$(gh api --hostname "$1" user -q .login 2>/dev/null)" || return 0
+  case "$out" in "" | *[!A-Za-z0-9-]*) return 0 ;; esac
+  printf '%s\n' "$out"
 }
 
 rc=0

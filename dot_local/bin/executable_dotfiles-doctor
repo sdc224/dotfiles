@@ -147,7 +147,14 @@ else
   fail "manifests missing under $REPO/dot_config/packages"
 fi
 if command -v chezmoi &>/dev/null; then
-  if [ -z "$(chezmoi status --exclude=scripts 2>/dev/null || true)" ]; then
+  # Empty output is "clean" only when status itself succeeded: a template
+  # error (an old chezmoi.toml missing newer keys) also prints nothing.
+  if ! status_err="$(chezmoi status --exclude=scripts 2>&1 >/dev/null)"; then
+    fail "chezmoi status failed: $(printf '%s' "$status_err" | grep -v 'warning:' | head -n1)"
+    case "$status_err" in
+    *"config file template has changed"*) say "    fix: dotfiles-init (adds the newer prompts to chezmoi.toml), then chezmoi apply" ;;
+    esac
+  elif [ -z "$(chezmoi status --exclude=scripts 2>/dev/null || true)" ]; then
     ok "chezmoi status clean"
   else
     say "-- drift details:"
@@ -449,12 +456,15 @@ fi
 
 # 10. Git identity matches the folder (includeIf in ~/.gitconfig).
 if [ -d "$HOME/Programming/Personal" ]; then
-  email="$(cd "$HOME/Programming/Personal" && git -c safe.directory='*' config --includes user.email 2>/dev/null || true)"
-  if [ -z "$email" ]; then
-    git init -q "$HOME/Programming/Personal/.doctor-probe" 2>/dev/null
-    email="$(git -C "$HOME/Programming/Personal/.doctor-probe" config user.email 2>/dev/null || true)"
-    rm -rf "$HOME/Programming/Personal/.doctor-probe"
+  # includeIf "gitdir:" only matches inside a repo, and ~/Programming/Personal
+  # is not one: probe from a throwaway repo there, or the global (work)
+  # email answers and the check fails on a correct setup.
+  probe="$HOME/Programming/Personal/.doctor-probe-$$"
+  email=""
+  if git init -q "$probe" 2>/dev/null; then
+    email="$(git -C "$probe" config --includes user.email 2>/dev/null || true)"
   fi
+  rm -rf "$probe"
   case "$email" in
   *intuit*) fail "repos in ~/Programming/Personal commit as $email (fix: dotfiles-init, set personal email)" ;;
   "") warn "no git email for ~/Programming/Personal (fix: dotfiles-init)" ;;
