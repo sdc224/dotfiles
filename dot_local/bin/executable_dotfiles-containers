@@ -256,7 +256,9 @@ podman_desktop() {
   local bin="$INSTALLS/podman/latest/usr/bin/podman"
   [ -x "$bin" ] || return 0
   if [ "${1:-}" = check ]; then
-    if python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1])).get("podman.binary.path")!=sys.argv[2])' \
+    # Podman Desktop may store the resolved path (mise's versioned dir) in
+    # place of .../latest: compare where both point, not the strings.
+    if python3 -c 'import json,os,sys;v=json.load(open(sys.argv[1])).get("podman.binary.path") or "";sys.exit(not v or os.path.realpath(v)!=os.path.realpath(sys.argv[2]))' \
       "$PD_SETTINGS" "$bin" 2>/dev/null; then
       ok "Podman Desktop uses the mise podman"
     else

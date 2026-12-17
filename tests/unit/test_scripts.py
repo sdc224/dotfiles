@@ -761,6 +761,45 @@ class DoctorScriptTest(unittest.TestCase):
             )
             self.assertEqual(list((h / "Programming/Personal").iterdir()), [])
 
+    def test_update_log_judges_only_the_last_run(self) -> None:
+        import tempfile
+
+        body = self._section(
+            'if [ -f "$LOG" ]; then\n  # The log', "# 10. Git identity"
+        )
+        body = body[: body.index("\nfi\n") + 4]
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "update.log"
+            log.write_text(
+                "=== dotfiles-auto-update 2026-12-16T17:07:10Z Darwin/arm64 ===\n"
+                "Error: No Brewfile found\n"
+                "auto-update: failed (1): brew bundle check --global\n"
+                "=== dotfiles-auto-update 2026-12-17T09:00:00Z Darwin/arm64 ===\n"
+                "all good\n"
+                "=== dotfiles-auto-update 2026-12-17T10:00:00Z Darwin/arm64 ===\n"
+                "auto-update: last run 2026-12-17T09:00:00Z is fresh, skipping\n"
+            )
+            script = (
+                'ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; say(){ echo "$*"; }; note(){ echo "NOTE $*"; }\n'
+                f'LOG="{log}"\n'
+            )
+            for last, bad in (
+                ("2026-12-17T09:00:00Z", False),
+                ("2026-12-16T17:07:10Z", True),
+            ):
+                out = subprocess.run(
+                    ["bash", "-c", script + f'LAST="{last}"\n' + body],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout
+                if bad:
+                    self.assertIn("No Brewfile found", out)
+                    self.assertIn("dotfiles-auto-update --force", out)
+                else:
+                    self.assertIn("OK update log clean", out)
+                    self.assertNotIn("Brewfile", out)
+
     def test_failed_chezmoi_status_is_not_reported_clean(self) -> None:
         body = self._section(
             "if command -v chezmoi &>/dev/null; then\n  # Empty",

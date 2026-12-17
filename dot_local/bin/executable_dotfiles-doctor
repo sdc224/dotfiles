@@ -343,9 +343,18 @@ else
   warn "no update status yet (the now-enabled weekly run will populate it)"
 fi
 if [ -f "$LOG" ]; then
-  HITS="$(grep -aiE "drift detected|NOT opening a PR|error:|failed|Traceback" "$LOG" 2>/dev/null | grep -av "drift-pr-opened" | tail -5 || true)"
+  # The log is appended every run: judge only the run that wrote STATUS
+  # (its header carries the same start time), or old, fixed failures
+  # would be reported forever.
+  RUN_LOG="$(awk -v h="=== dotfiles-auto-update ${LAST:-none} " '
+    index($0, h) == 1 { on = 1; buf = ""; }
+    on && index($0, "=== dotfiles-auto-update ") == 1 && index($0, h) != 1 { on = 0 }
+    on { buf = buf $0 "\n" }
+    END { printf "%s", buf }' "$LOG" 2>/dev/null || true)"
+  [ -n "$RUN_LOG" ] || RUN_LOG="$(tail -n 200 "$LOG" 2>/dev/null || true)"
+  HITS="$(printf '%s\n' "$RUN_LOG" | grep -aiE "drift detected|NOT opening a PR|error:|failed|Traceback" | grep -av "drift-pr-opened" | tail -5 || true)"
   if [ -n "$HITS" ]; then
-    warn "update log shows problems:"
+    warn "update log shows problems (run ${LAST:-unknown}; re-run now: dotfiles-auto-update --force):"
     printf '%s\n' "$HITS" | while read -r hit; do say "    log: $hit"; done
   else
     ok "update log clean"
@@ -380,14 +389,21 @@ if [ "$OS" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
     fail "dotfiles-containers missing — run 'chezmoi apply'"
   elif ct_out="$(dotfiles-containers check 2>&1)"; then
     ok "containers: Podman ready (docker → podman)"
-  elif ask_yes_no "Podman is not fully set up. Run dotfiles-containers setup now?"; then
-    if dotfiles-containers setup; then
+  elif {
+    printf '%s\n' "$ct_out" | grep -A2 '✗' | sed 's/^/  /'
+    true
+  } && ask_yes_no "Podman is not fully set up (above). Run dotfiles-containers setup now?"; then
+    # Setup prints what it converged; only a passing check proves it held,
+    # so a mismatch between the two cannot loop silently.
+    if ! dotfiles-containers setup; then
+      fail "containers: setup incomplete — see the ✗ lines above"
+    elif ct_out="$(dotfiles-containers check 2>&1)"; then
       fixed "containers: Podman ready"
     else
-      fail "containers: setup incomplete — see the ✗ lines above"
+      printf '%s\n' "$ct_out" | grep -A2 '✗' | sed 's/^/  /'
+      fail "containers: setup ran but check still fails (✗ lines above)"
     fi
   else
-    printf '%s\n' "$ct_out" | grep -v '^containers:' | sed 's/^/  /'
     fail "containers: run 'dotfiles-containers setup', then re-run doctor"
   fi
 fi

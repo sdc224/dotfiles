@@ -145,6 +145,34 @@ class ContainersScriptTest(unittest.TestCase):
         self.assertEqual(check.returncode, 0, check.stdout)
         self.assertNotIn("✗", check.stdout)
 
+    def _pd_settings(self) -> pathlib.Path:
+        return (
+            self.home
+            / ".local/share/containers/podman-desktop/configuration/settings.json"
+        )
+
+    def test_check_accepts_resolved_podman_path_from_desktop(self) -> None:
+        # Podman Desktop may save mise's versioned dir instead of .../latest.
+        installs = self.mise / "installs/podman"
+        (installs / "latest").rename(installs / "6.2.1")
+        (installs / "latest").symlink_to("6.2.1")
+        self.run_script("setup")
+        self._pd_settings().write_text(
+            json.dumps({"podman.binary.path": str(installs / "6.2.1/usr/bin/podman")})
+        )
+        check = self.run_script("check")
+        self.assertEqual(check.returncode, 0, check.stdout)
+        self.assertIn("Podman Desktop uses the mise podman", check.stdout)
+
+    def test_check_flags_podman_desktop_pointing_elsewhere(self) -> None:
+        self.run_script("setup")
+        self._pd_settings().write_text(
+            json.dumps({"podman.binary.path": "/opt/other/podman"})
+        )
+        check = self.run_script("check")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("Podman Desktop may not find podman", check.stdout)
+
     def test_setup_is_idempotent(self) -> None:
         self.run_script("setup")
         (self.state / "log").write_text("")
@@ -264,6 +292,17 @@ class ContainersWiringTest(unittest.TestCase):
     def test_doctor_runs_check(self) -> None:
         text = (REPO / "dot_local/bin/executable_dotfiles-doctor").read_text()
         self.assertIn("dotfiles-containers check", text)
+
+    def test_doctor_shows_failures_and_rechecks_after_setup(self) -> None:
+        text = (REPO / "dot_local/bin/executable_dotfiles-doctor").read_text()
+        block = text[text.index("# 10b. Containers") : text.index("# 11. ")]
+        # The failing lines are shown before the prompt, not after a "no".
+        self.assertLess(block.index("grep -A2 '✗'"), block.index("ask_yes_no"))
+        # "fixed" only after a second check passes.
+        setup = block.index("dotfiles-containers setup; then")
+        recheck = block.index('ct_out="$(dotfiles-containers check 2>&1)"', setup)
+        self.assertLess(recheck, block.index('fixed "containers: Podman ready"'))
+        self.assertIn("setup ran but check still fails", block)
 
     def test_ignored_off_apple_silicon(self) -> None:
         text = (REPO / ".chezmoiignore").read_text()
