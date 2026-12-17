@@ -198,11 +198,19 @@ docker_context() {
   fi
   current="$(docker context inspect podman --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"
   if [ "${1:-}" = check ]; then
-    if [ "$current" = "unix://$sock" ] && [ "$(docker context show 2>/dev/null)" = podman ]; then
+    # zshrc exports DOCKER_HOST (for clients that ignore contexts); while it
+    # is set, `docker context show` reports "default". Judge the saved
+    # context without it, and DOCKER_HOST on its own.
+    if [ "$current" = "unix://$sock" ] &&
+      [ "$(env -u DOCKER_HOST -u DOCKER_CONTEXT docker context show 2>/dev/null)" = podman ]; then
       ok "docker CLI uses the podman context"
     else
       bad "docker CLI is not pointed at Podman" "docker context 'podman' missing or not current" \
         "dotfiles-containers setup"
+    fi
+    if [ -n "${DOCKER_HOST:-}" ] && [ "$DOCKER_HOST" != "unix://$sock" ]; then
+      bad "DOCKER_HOST points away from Podman" "DOCKER_HOST=$DOCKER_HOST, machine socket is $sock" \
+        "unset DOCKER_HOST, or open a new shell after chezmoi apply"
     fi
     return 0
   fi
@@ -212,7 +220,8 @@ docker_context() {
   elif [ "$current" != "unix://$sock" ]; then
     docker context update podman --docker "host=unix://$sock" >/dev/null
   fi
-  docker context use podman >/dev/null 2>&1 && ok "docker CLI uses the podman context"
+  env -u DOCKER_HOST -u DOCKER_CONTEXT docker context use podman >/dev/null 2>&1 &&
+    ok "docker CLI uses the podman context"
 }
 
 # docker CLI plugins and the credential store. Links left by Rancher Desktop
