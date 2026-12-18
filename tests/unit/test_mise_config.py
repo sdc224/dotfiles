@@ -44,7 +44,17 @@ EXPECTED_TOOLS = [
     "github:boyter/scc",
 ]
 
-WORK_ONLY = ["kubectl", "k9s", "kubectx", "stern", "helm", "awscli"]
+WORK_ONLY = [
+    "kubectl",
+    "k9s",
+    "kubectx",
+    "stern",
+    "helm",
+    "awscli",
+    "claude",
+    "codex",
+    "grok",
+]
 
 
 class MiseTemplateTest(unittest.TestCase):

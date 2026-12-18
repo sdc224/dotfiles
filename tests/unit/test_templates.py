@@ -166,6 +166,13 @@ class ZshrcTemplateTest(unittest.TestCase):
         # No subprocess at shell start: the path is derived from TMPDIR.
         self.assertNotIn("$(podman", block)
 
+    def test_claude_self_updater_off_on_work_only(self) -> None:
+        # mise owns Claude Code; its own updater would install a second copy.
+        text = read("dot_zshrc.tmpl")
+        work = text.split("{{ if .is_work -}}", 1)[1].split("{{ end", 1)[0]
+        self.assertIn("export DISABLE_AUTOUPDATER=1", work)
+        self.assertEqual(text.count("DISABLE_AUTOUPDATER"), 1)
+
     def test_zsh_local_sourced(self) -> None:
         text = read("dot_zshrc.tmpl")
         self.assertIn("~/.zsh_local", text)

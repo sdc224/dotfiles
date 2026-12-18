@@ -19,7 +19,7 @@ casks = [
   "ghostty",
   "visual-studio-code",
   "grok-build-app",      # Grok Build desktop (formerly Cursor; cask was `cursor`)
-  "grok-build",          # Grok Build terminal agent (`grok`)
+  # AI CLIs (claude, codex, grok) are mise tools, work profile only.
   # Antigravity is personal-only (personal.toml).
   # Containers: Podman Desktop GUI (approved). Engine + CLIs come from mise.
   "podman-desktop",
@@ -47,7 +47,6 @@ apps = [
   "ghostty",          # scottames/ghostty COPR (listed on ghostty.org)
   "vscode",           # packages.microsoft.com yum repo
   "grok-build-app",   # official RPM (package name still `cursor`)
-  "grok-build",       # x.ai CLI installer
 ]
 
 [winget]

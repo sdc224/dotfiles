@@ -15,9 +15,12 @@ if [[ "$(uname -s)" == Darwin ]]; then
   unset _b _brew_candidates
   # Per-user Homebrew installs casks into ~/Applications.
   [[ -d $HOME/.homebrew ]] && export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
+  # Keys set up by dotfiles-ssh-setup keep their passphrase in the Keychain:
+  # load them into ssh-agent so signed commits work right after a reboot.
+  [[ -f $HOME/.ssh/config.d/dotfiles ]] && ssh-add --apple-load-keychain -q 2>/dev/null
 fi
 
-# Our tools first: ~/.local/bin (dotfiles helpers, mise), Grok CLI,
-# then mise shims ahead of system/Homebrew for non-interactive login shells.
-export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.grok/bin:$PATH"
+# Our tools first: mise shims (every CLI, including the AI CLIs), then
+# ~/.local/bin (dotfiles helpers, mise), ahead of system/Homebrew.
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
 typeset -U path PATH

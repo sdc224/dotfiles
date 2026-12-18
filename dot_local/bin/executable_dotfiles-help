@@ -109,7 +109,11 @@ row "Podman Desktop" "GUI: containers, images, volumes, Kubernetes (kind)" "app:
 h "Editors (same Windows-style keys everywhere)"
 row "code ." "VS Code" code
 row "gb ." "Grok Build desktop" "app:Grok Build|cursor"
-row "grok" "Grok Build terminal agent"
+
+h "AI coding CLIs (work profile, from mise)"
+row "claude" "Claude Code (signs in on first run)" claude
+row "codex" "OpenAI Codex CLI (signs in on first run)" codex
+row "grok" "Grok Build terminal agent (signs in on first run)" grok
 row "ag / agi" "Antigravity 2.0 / Antigravity IDE" "app:Antigravity|antigravity"
 
 h "Ghostty keys (Windows Terminal layout)"
@@ -126,6 +130,7 @@ h "Dotfiles"
 row "dotfiles-doctor" "health check; fixes safe issues" dotfiles-doctor
 row "dotfiles-uninstall" "undo the install (dry run; --yes to do it)" dotfiles-uninstall
 row "dotfiles-gh-login" "log gh in: github.com (personal) + work host" gh
+row "dotfiles-ssh-setup" "SSH keys + signed commits per account (safe to re-run)" ssh-keygen
 row "dotfiles-sync" "drift: repo vs machine, with the fix for each item" dotfiles-sync
 row "dotfiles-sync --fix" "repo wins (apply + install missing)" dotfiles-sync
 row "dotfiles-sync --adopt" "machine wins (record hand installs)" dotfiles-sync

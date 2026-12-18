@@ -775,7 +775,7 @@ class SyncCheckTest(unittest.TestCase):
     """Run the real dotfiles-sync --check (drift engine) with stubbed hosts."""
 
     SHARED_CASKS = (
-        "ghostty visual-studio-code grok-build-app grok-build "
+        "ghostty visual-studio-code grok-build-app "
         "font-jetbrains-mono-nerd-font "
         "font-meslo-lg-nerd-font podman-desktop"
     )
@@ -1027,6 +1027,8 @@ class DoctorTest(unittest.TestCase):
         status_body: str | None = None,
         log_body: str | None = None,
         stdin: str | None = None,
+        ai_shadow: bool = False,
+        brew_casks: str = "",
     ) -> tuple[subprocess.CompletedProcess, pathlib.Path]:
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="dot-doc-"))
         fake_home = tmp / "home"
@@ -1073,8 +1075,16 @@ class DoctorTest(unittest.TestCase):
             'if [ "$1" = "apply" ]; then rm -f "$DOCTOR_STATE/drift"; exit 0; fi\n'
             'if [ "$1" = "--version" ]; then echo "chezmoi version test"; exit 0; fi\nexit 0',
         )
+        if ai_shadow:
+            # What the Claude Code native installer leaves behind.
+            (fake_home / ".local/bin").mkdir(parents=True)
+            (fake_home / ".local/bin/claude").symlink_to("../share/claude/versions/9")
         if with_brew:
-            write_stub(bin_dir, "brew", "exit 0")
+            write_stub(
+                bin_dir,
+                "brew",
+                f'if [ "$1 $2" = "list --cask" ]; then printf "{brew_casks}"; fi\nexit 0',
+            )
         for name in ("mise", "starship", "git"):
             write_stub(bin_dir, name, "exit 0")
         write_stub(bin_dir, "gh", "exit 0" if gh_authed else "exit 1")
@@ -1142,6 +1152,21 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertIn("[fixed]", proc.stdout)
         self.assertTrue((state / "scheduler").exists())
+
+    def test_ai_clis_clean_when_mise_is_the_only_copy(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/launchctl doctor branch needs macOS")
+        proc, _ = self._run_doctor(brew_casks="ghostty\\nvisual-studio-code\\n")
+        self.assertIn("[ok]   AI CLIs: mise holds the only copy", proc.stdout)
+
+    def test_ai_cli_shadow_copies_warn_with_fix(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("brew/launchctl doctor branch needs macOS")
+        proc, _ = self._run_doctor(ai_shadow=True, brew_casks="ghostty\\ncodex\\n")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("shadow mise: ~/.local/bin/claude", proc.stdout)
+        self.assertIn("brew uninstall --cask codex", proc.stdout)
+        self.assertNotIn("ghostty (fix", proc.stdout)
 
     def test_gh_auth_is_required(self) -> None:
         if not IS_DARWIN:

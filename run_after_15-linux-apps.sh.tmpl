@@ -82,8 +82,6 @@ install_grok_build_app() {
   esac
 }
 
-install_grok_build_cli() { curl -fsSL https://x.ai/cli/unified/install.sh | bash; }
-
 # Antigravity 2.x ships Linux tarballs only (Google's apt/rpm repos are 1.x
 # legacy). Resolve the current URL from the official download page.
 install_antigravity_tarball() { # <dir> <tarball file name> <launcher name> <desktop name>
@@ -123,7 +121,6 @@ for app in $APPS; do
     ghostty) attempt ghostty "have ghostty" install_ghostty ;;
     vscode) attempt vscode "have code" install_vscode ;;
     grok-build-app) attempt grok-build-app "have cursor || rpm -q cursor || dpkg -s cursor" install_grok_build_app ;;
-    grok-build) attempt grok-build "have grok || [ -x \"\$HOME/.grok/bin/grok\" ]" install_grok_build_cli ;;
     antigravity) attempt antigravity "[ -x \"\$HOME/.local/bin/antigravity\" ]" install_antigravity ;;
     antigravity-ide) attempt antigravity-ide "[ -x \"\$HOME/.local/bin/antigravity-ide\" ]" install_antigravity_ide ;;
     *) record failed "$app" "no installer named '$app' in run_after_15-linux-apps" ;;
