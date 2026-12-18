@@ -53,7 +53,7 @@ if [ "$CHECK" = 1 ]; then
   for i in "${!ROLES[@]}"; do
     role="${ROLES[$i]}" host="${HOSTS[$i]}"
     inc="$GIT_DIR/ssh-$role.gitconfig"
-    key="$(git config -f "$inc" user.signingkey 2>/dev/null || true)"
+    key="$(sed -n 's/^[[:space:]]*signingkey = //p' "$inc" 2>/dev/null | head -n1)"
     key="${key/#\~/$HOME}"
     if [ -n "$key" ] && [ -f "$key" ] && grep -qx "Host $host" "$SNIPPET" 2>/dev/null; then
       echo "✓ $host: SSH + signing with $(tilde "$key")"
@@ -65,7 +65,7 @@ if [ "$CHECK" = 1 ]; then
   exit "$rc"
 fi
 
-for tool in ssh ssh-keygen ssh-add gh git; do
+for tool in ssh ssh-keygen ssh-add gh; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "✗ $tool is not installed" >&2
     exit 2
