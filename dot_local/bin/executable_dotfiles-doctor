@@ -29,6 +29,15 @@ fail() {
 fixed() { printf '[fixed] %s\n' "$*"; }
 note() { printf '%s\n' "-- $*"; }
 
+# ~/x for display and config files. Not ${v/#$HOME/~}: bash 5.2+ expands
+# a ~ in the replacement back to the full path.
+tilde() {
+  case "$1" in
+  "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+  *) printf '%s' "$1" ;;
+  esac
+}
+
 say() { printf '%s\n' "$*"; }
 
 # ask_yes_no: 0=yes, 1=no / non-interactive (never hangs without a TTY).
@@ -247,7 +256,7 @@ if [ "${PROFILE%%/*}" = true ]; then
   ai_shadow=""
   for p in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" \
     "$HOME/.grok/bin/grok"; do
-    if [ -e "$p" ] || [ -L "$p" ]; then ai_shadow="$ai_shadow ${p/#$HOME/~}"; fi
+    if [ -e "$p" ] || [ -L "$p" ]; then ai_shadow="$ai_shadow $(tilde "$p")"; fi
   done
   ai_casks=""
   if command -v brew &>/dev/null; then

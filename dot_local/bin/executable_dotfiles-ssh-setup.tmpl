@@ -38,6 +38,15 @@ EXPECTS+=("")
 DIRS+=("Work")
 {{- end }}
 
+# ~/x for display and config files. Not ${v/#$HOME/~}: bash 5.2+ expands
+# a ~ in the replacement back to the full path.
+tilde() {
+  case "$1" in
+  "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+  *) printf '%s' "$1" ;;
+  esac
+}
+
 # --check: report only (doctor, summary). No network.
 if [ "$CHECK" = 1 ]; then
   rc=0
@@ -47,7 +56,7 @@ if [ "$CHECK" = 1 ]; then
     key="$(git config -f "$inc" user.signingkey 2>/dev/null || true)"
     key="${key/#\~/$HOME}"
     if [ -n "$key" ] && [ -f "$key" ] && grep -qx "Host $host" "$SNIPPET" 2>/dev/null; then
-      echo "✓ $host: SSH + signing with ${key/#$HOME/~}"
+      echo "✓ $host: SSH + signing with $(tilde "$key")"
     else
       echo "✗ $host: SSH not set up (git uses HTTPS). fix: dotfiles-ssh-setup"
       rc=1
@@ -183,7 +192,7 @@ for i in "${!ROLES[@]}"; do
     [ -n "$cand" ] || continue
     if [ "$(login_with "$host" "$hn" "$port" "$cand")" = "$want" ]; then
       key="$cand"
-      echo "  key ${key/#$HOME/~} already signs in as $want: reusing it"
+      echo "  key $(tilde "$key") already signs in as $want: reusing it"
       break
     fi
   done < <(candidates "$role")
@@ -202,14 +211,14 @@ for i in "${!ROLES[@]}"; do
     fi
     if ! gh_has_key "$host" user/keys "$key.pub"; then
       if ! gh_add_key "$host" authentication "$key.pub"; then
-        echo "✗ $host: could not upload ${key/#$HOME/~}.pub. Add it by hand: https://$host/settings/keys"
+        echo "✗ $host: could not upload $(tilde "$key").pub. Add it by hand: https://$host/settings/keys"
         rc=1
         continue
       fi
-      echo "  uploaded ${key/#$HOME/~}.pub to $want for sign-in"
+      echo "  uploaded $(tilde "$key").pub to $want for sign-in"
     fi
     if [ "$(login_with "$host" "$hn" "$port" "$key")" != "$want" ]; then
-      echo "✗ $host: ${key/#$HOME/~} still does not sign in as $want. git stays on HTTPS."
+      echo "✗ $host: $(tilde "$key") still does not sign in as $want. git stays on HTTPS."
       rc=1
       continue
     fi
@@ -224,7 +233,7 @@ for i in "${!ROLES[@]}"; do
   # 6. Same key signs commits. Upload so GitHub shows them as Verified.
   if ! gh_has_key "$host" user/ssh_signing_keys "$key.pub"; then
     if gh_add_key "$host" signing "$key.pub"; then
-      echo "  registered ${key/#$HOME/~}.pub as $want's signing key"
+      echo "  registered $(tilde "$key").pub as $want's signing key"
     else
       echo "  ! could not register the signing key on $host (commits are signed but show Unverified)"
     fi
@@ -235,11 +244,11 @@ for i in "${!ROLES[@]}"; do
 # Written by dotfiles-ssh-setup (re-run it to refresh; delete this file to go
 # back to HTTPS and unsigned commits in ~/Programming/${DIRS[$i]}).
 [user]
-    signingkey = ${key/#$HOME/~}.pub
+    signingkey = $(tilde "$key").pub
 [gpg]
     format = ssh
 [gpg "ssh"]
-    allowedSignersFile = ${SIGNERS/#$HOME/~}
+    allowedSignersFile = $(tilde "$SIGNERS")
 [commit]
     gpgsign = true
 [tag]
@@ -258,11 +267,11 @@ Host $host
     Port $port
     HostKeyAlias $host
     User git
-    IdentityFile ${key/#$HOME/~}
+    IdentityFile $(tilde "$key")
     IdentitiesOnly yes
 "
   DONE=$((DONE + 1))
-  echo "✓ $host: SSH + signing with ${key/#$HOME/~} (port $port)"
+  echo "✓ $host: SSH + signing with $(tilde "$key") (port $port)"
 done
 
 # 8. ~/.ssh/config.d/dotfiles holds only what was proven above. Host * last.
