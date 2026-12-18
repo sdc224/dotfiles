@@ -8,7 +8,7 @@
 if [[ -z $HOMEBREW_PREFIX && "$(uname -s)" == Darwin ]]; then
   source "$HOME/.zprofile"
 fi
-export PATH="$HOME/.local/bin:$HOME/bin:$HOME/.grok/bin:$PATH:$HOME/.pub-cache/bin"
+export PATH="$HOME/.local/bin:$HOME/bin:$PATH:$HOME/.pub-cache/bin"
 export EDITOR='code --wait'
 export VISUAL='code'
 export SHELL='/bin/zsh'
@@ -222,6 +222,9 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 export TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=true
 {{ end -}}
 {{ if .is_work -}}
+# Claude Code comes from mise (weekly `mise upgrade`); its own updater would
+# install a second copy under ~/.local.
+export DISABLE_AUTOUPDATER=1
 # ZIA-CERT-STORE-MANAGED profile.d sourcing
 if [ -d /etc/profile.d ]; then
   for _zia_f in /etc/profile.d/*.sh; do [ -f "$_zia_f" ] && . "$_zia_f"; done

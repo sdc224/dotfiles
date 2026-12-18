@@ -474,13 +474,16 @@ def open_pr(d: dict) -> int:
         print(f"✗ cannot open a sync PR: {e}")
         return 3
     git = ["git", "-C", str(repo)]
+    # SSH remotes (dotfiles-ssh-setup): fail instead of waiting on a prompt.
+    genv = dict(os.environ)
+    genv.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
     stamp = run(["date", "+%Y%m%d-%H%M%S"]).stdout.strip()
     hostname = (platform.node().split(".")[0] or "machine").lower()
     branch = f"sync/{hostname}-{stamp}"
     title = "chore(sync): 🤖 record local machine drift"
     wt = pathlib.Path(tempfile.mkdtemp(prefix="dotfiles-sync-"))
     try:
-        r = run(git + ["fetch", "-q", "origin", base])
+        r = run(git + ["fetch", "-q", "origin", base], env=genv)
         if r.returncode != 0:
             print(f"✗ git fetch origin {base}: {(r.stderr or r.stdout).strip()}")
             return 1
@@ -496,17 +499,20 @@ def open_pr(d: dict) -> int:
         if not paths:
             print("nothing to record after filtering (denied apps / templates / mise only)")
             return 0
-        wgit = ["git", "-C", str(wt), "-c", f"user.name={name}", "-c", f"user.email={email}"]
+        # Unattended: the bot commit is not signed (the key may not be in the
+        # agent) and SSH never waits on a passphrase prompt.
+        wgit = ["git", "-C", str(wt), "-c", f"user.name={name}", "-c", f"user.email={email}",
+                "-c", "commit.gpgsign=false"]
         body = (f"Opened by `dotfiles-sync --pr` on {OS} ({hostname}).\n\n"
                 "Recorded from this machine:\n" + "".join(f"- `{p}`\n" for p in paths)
                 + "\nMerge, then `chezmoi update` on other machines to converge.")
         for cmd in (wgit + ["add", "--", *paths],
                     wgit + ["commit", "-q", "-m", title],
                     wgit + ["push", "-q", "-u", "origin", branch]):
-            r = run(cmd)
+            r = run(cmd, env=genv)
             if r.returncode != 0:
                 cause = (r.stderr or r.stdout).strip()
-                print(f"✗ {' '.join(cmd[7:9])}: {cause}")
+                print(f"✗ {' '.join(cmd[len(wgit):len(wgit) + 2])}: {cause}")
                 if "push" in cmd:
                     print(f"  fix: dotfiles-gh-login, then check: git -C {repo} ls-remote origin"
                           f"  (git uses gh's {host} login under ~/Programming/Personal)")

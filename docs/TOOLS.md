@@ -173,13 +173,23 @@ If an image pull fails with `x509: certificate signed by unknown authority`, run
 
 ---
 
+## AI coding CLIs (work profile)
+
+Installed by mise on the work profile and upgraded weekly with everything else. Each one signs you in on its first run, once per machine.
+
+| Command | What it is |
+|---|---|
+| `claude` | Claude Code. Its own updater is switched off (`DISABLE_AUTOUPDATER=1`) so mise stays the only copy. |
+| `codex` | OpenAI Codex CLI |
+| `grok` | Grok Build terminal agent |
+
 ## Desktop apps
 
 | App | Launch | What it's for |
 |---|---|---|
 | **Ghostty** | Dock / app launcher | The terminal. GPU-rendered, native tabs and splits, Windows Terminal keys, so `Ctrl+C/V`, `Ctrl+Shift+T` and `Alt+Shift+=` work the same on every OS. Key table: [README → Ghostty](../README.md) |
 | **VS Code** | `code .` | Main editor |
-| **Grok Build** | `gb .` (desktop), `grok` (terminal agent) | AI editor (formerly Cursor) |
+| **Grok Build** | `gb .` | AI editor (formerly Cursor) |
 | **Antigravity 2.0** | `ag` (agent manager), `agi .` (IDE); personal profile only | Google's agent-first IDE |
 | **Nerd Fonts** | — | JetBrains Mono and Meslo with icon glyphs for eza, yazi and starship |
 
@@ -198,6 +208,7 @@ If an image pull fails with `x509: certificate signed by unknown authority`, run
 | `dotfiles-sync --adopt` | The machine wins: record hand-installed tools and edited configs in the repo |
 | `dotfiles-sync --pr` | Same as `--adopt`, but on a branch with a pull request, without touching your checkout |
 | `dotfiles-gh-login` | Sign gh in to github.com (and the work host); `--check` only reports |
+| `dotfiles-ssh-setup` | SSH remotes and signed commits per account; reuses a key that already works; `--check` only reports |
 | `dotfiles-containers check` / `setup` | Podman VM, CA, docker context and plugins: report, or create and repair |
 | `dotfiles-init` | Change the profile (work or personal) or the git identities |
 | `reload` | Restart zsh after an apply |

@@ -17,4 +17,8 @@
     helper =
 [credential "https://gist.github.com"]
     helper =
+# SSH remotes + signed commits, once dotfiles-ssh-setup has proven a key
+# (git ignores a missing include, so HTTPS stays until then).
+[include]
+    path = ~/.config/git/ssh-work.gitconfig
 {{ end -}}

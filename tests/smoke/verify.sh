@@ -117,7 +117,7 @@ verify_macos_common() {
   # Shared casks. Brew may not own the app (MDM/DMG), so check the dispatcher
   # report, which counts apps already installed outside Homebrew.
   local cask
-  for cask in ghostty visual-studio-code grok-build-app grok-build \
+  for cask in ghostty visual-studio-code grok-build-app \
     font-jetbrains-mono-nerd-font font-meslo-lg-nerd-font; do
     assert_report_ok cask "$cask"
   done

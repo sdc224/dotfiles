@@ -53,7 +53,6 @@ class LinuxAppsTest(unittest.TestCase):
                     "ghostty",
                     "vscode",
                     "grok-build-app",
-                    "grok-build",
                 ]
             ),
         )
@@ -120,9 +119,11 @@ class WorkProfileTest(unittest.TestCase):
             "ghostty",
             "visual-studio-code",
             "grok-build-app",
-            "grok-build",
         ):
             self.assertIn(cask, casks)
+        # AI CLIs are mise tools on the work profile, never casks.
+        for cask in ("grok-build", "claude-code", "codex"):
+            self.assertNotIn(cask, casks)
         for cask in ("antigravity", "antigravity-ide", "antigravity-cli"):
             self.assertNotIn(cask, casks, "Antigravity is personal-only")
         nerd = [c for c in casks if c.startswith("font-") and "nerd-font" in c]

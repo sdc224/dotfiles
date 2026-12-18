@@ -227,6 +227,14 @@ One gh login per host, each usable only in its own folder:
 
 `dotfiles-gh-login` logs in to each host (browser flow) and checks that `github.com` is your personal account. git asks gh for a token per host (`gh auth git-credential`). `~/.config/git/{personal,work}.gitconfig` reset the credential helpers per folder, so a personal repo cannot push with the work account and the reverse. In zsh, `GH_HOST` follows the folder, so `gh repo create` in Personal targets github.com and in Work the enterprise host.
 
+**SSH and signed commits (optional).** `dotfiles-ssh-setup` switches each folder to SSH remotes and SSH-signed commits, one ed25519 key per account. It is safe to re-run and changes nothing it cannot prove works:
+
+- A key already in `~/.ssh` that logs in as your gh account is reused, so nothing is created or uploaded twice. Otherwise it creates `~/.ssh/id_ed25519_personal` (or `_work`) and uploads it with gh. The passphrase is kept in the macOS Keychain.
+- The same key is registered for signing, so GitHub shows your commits as Verified.
+- It writes `~/.ssh/config.d/dotfiles` (port 22, or `ssh.github.com:443` when a network blocks 22) and adds one `Include` line at the top of your own `~/.ssh/config`, after a backup. Everything else in that file is kept.
+- It writes `~/.config/git/ssh-{personal,work}.gitconfig`, which the folder configs include. An account that fails stays on HTTPS. Delete the file to go back.
+- The weekly job's own commits are unsigned, and its SSH never waits for a passphrase.
+
 What counts as drift: managed files edited locally or not yet applied, packages declared but missing, packages or mise tools installed by hand, failures from the last apply, and a package manager that cannot be queried (reported with its cause and fix). Brew dependencies are never flagged: only `brew leaves --installed-on-request` is compared. Unapproved apps (Postman, JetBrains Toolbox) are listed for removal and never adopted. Details: [`docs/MANUAL.md`](docs/MANUAL.md).
 
 ### Machine-local overrides
@@ -501,6 +509,7 @@ Full guide: [`docs/TESTING.md`](docs/TESTING.md). Feature matrix: [`docs/TEST_PL
 | `dotfiles-init` | Re-init with echoed prompts + decision summary |
 | `dotfiles-sync` | Drift report with per-item fixes; `--fix` / `--adopt` / `--pr` |
 | `dotfiles-gh-login` | gh login per host (github.com personal + enterprise work); `--check` |
+| `dotfiles-ssh-setup` | SSH key + commit signing per account, reusing keys that already work; `--check` |
 | `dotfiles-auto-update` | Unattended weekly upgrade + sync check |
 
 ---

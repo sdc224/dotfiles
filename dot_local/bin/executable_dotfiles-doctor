@@ -241,6 +241,31 @@ else
   fail "mise missing (owner: run_once_before_00-bootstrap)"
 fi
 
+# 5b. AI CLIs (work): mise holds the only copy. A hand install left beside it
+#     (native installer, Homebrew cask, ~/.grok) shadows mise on PATH.
+if [ "${PROFILE%%/*}" = true ]; then
+  ai_shadow=""
+  for p in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" \
+    "$HOME/.grok/bin/grok"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then ai_shadow="$ai_shadow ${p/#$HOME/~}"; fi
+  done
+  ai_casks=""
+  if command -v brew &>/dev/null; then
+    ai_casks="$(brew list --cask -1 2>/dev/null |
+      grep -xE 'claude-code|codex|grok-build' | tr '\n' ' ' || true)"
+  fi
+  if [ -z "$ai_shadow$ai_casks" ]; then
+    ok "AI CLIs: mise holds the only copy"
+  else
+    if [ -n "$ai_shadow" ]; then
+      warn "AI CLIs: hand-installed copies shadow mise:$ai_shadow (fix: rm them; for claude also rm -rf ~/.local/share/claude)"
+    fi
+    if [ -n "$ai_casks" ]; then
+      warn "AI CLIs: Homebrew casks duplicate mise: $ai_casks(fix: brew uninstall --cask ${ai_casks% })"
+    fi
+  fi
+fi
+
 # 6. Shell + terminal basics.
 if [ -f "$HOME/.zshrc" ]; then
   ok "${HOME}/.zshrc present"
@@ -376,6 +401,24 @@ elif ask_yes_no "gh is not logged in to every host. Run dotfiles-gh-login now?";
 else
   printf '%s\n' "$gh_out" | sed 's/^/    /'
   fail "gh login required — run 'dotfiles-gh-login', then re-run doctor"
+fi
+
+# 10a. SSH for git + signed commits, per account (optional: HTTPS works).
+if command -v dotfiles-ssh-setup &>/dev/null; then
+  if ssh_out="$(dotfiles-ssh-setup --check 2>&1)"; then
+    while IFS= read -r line; do ok "ssh ${line#✓ }"; done <<<"$ssh_out"
+  else
+    printf '%s\n' "$ssh_out" | grep '✗' | sed 's/^/    /' || true
+    if ask_yes_no "Set up SSH keys + commit signing now (dotfiles-ssh-setup)?"; then
+      if dotfiles-ssh-setup; then
+        fixed "SSH + signing set up"
+      else
+        warn "SSH setup incomplete (cause above); git keeps using HTTPS there"
+      fi
+    else
+      warn "SSH not set up everywhere; git uses HTTPS there (optional: dotfiles-ssh-setup)"
+    fi
+  fi
 fi
 
 # 10b. Containers (Apple Silicon Macs): Podman machine from mise, docker

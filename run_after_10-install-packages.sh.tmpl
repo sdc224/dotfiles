@@ -116,7 +116,6 @@ cask_payload_exists() {
     grok-build-app) app="Grok Build.app"; [ -d "/Applications/Cursor.app" ] && return 0 ;;
     antigravity) app="Antigravity.app" ;;
     antigravity-ide) app="Antigravity IDE.app" ;;
-    grok-build) command -v grok >/dev/null 2>&1; return ;;
     font-jetbrains-mono-nerd-font) compgen -G "$HOME/Library/Fonts/JetBrainsMono*Nerd*" >/dev/null; return ;;
     font-meslo-lg-nerd-font) compgen -G "$HOME/Library/Fonts/MesloL*Nerd*" >/dev/null; return ;;
     *) return 1 ;;

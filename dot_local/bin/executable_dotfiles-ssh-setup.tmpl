@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+{{ $workHost := .work_github_host -}}{{- if and .is_work (not $workHost) -}}{{- $workHost = "github.intuit.com" -}}{{- end -}}
+# SSH for git, one ed25519 key per GitHub account:
+#   personal  github.com                 -> ~/Programming/Personal
+{{- if $workHost }}
+#   work      {{ $workHost }}    -> ~/Programming/Work
+{{- end }}
+# Per account it: reuses a key that already logs in as your gh account
+# (any key in ~/.ssh), or makes ~/.ssh/id_ed25519_<role> and uploads it with
+# gh; registers the same key for commit signing; then switches that folder's
+# git to SSH remotes and signed commits. Safe to re-run: anything already in
+# place is only verified. Nothing changes until a key is proven to log in,
+# so HTTPS keeps working on any account that fails.
+# Writes: ~/.ssh/config.d/dotfiles (+ one Include line atop ~/.ssh/config),
+#         ~/.config/git/ssh-<role>.gitconfig, ~/.config/git/allowed_signers.
+# Usage: dotfiles-ssh-setup [--check]
+set -uo pipefail
+
+CHECK=0
+[ "${1:-}" = "--check" ] && CHECK=1
+OS={{ .chezmoi.os | quote }}
+SSH_DIR="$HOME/.ssh"
+GIT_DIR="$HOME/.config/git"
+SNIPPET="$SSH_DIR/config.d/dotfiles"
+SIGNERS="$GIT_DIR/allowed_signers"
+
+# One entry per account (bash 3.2 has no associative arrays).
+ROLES=("personal")
+HOSTS=("github.com")
+EMAILS=({{ .personal_email | quote }})
+EXPECTS=({{ .github_user | quote }})
+DIRS=("Personal")
+{{- if $workHost }}
+ROLES+=("work")
+HOSTS+=({{ $workHost | quote }})
+EMAILS+=({{ .work_email | quote }})
+EXPECTS+=("")
+DIRS+=("Work")
+{{- end }}
+
+# --check: report only (doctor, summary). No network.
+if [ "$CHECK" = 1 ]; then
+  rc=0
+  for i in "${!ROLES[@]}"; do
+    role="${ROLES[$i]}" host="${HOSTS[$i]}"
+    inc="$GIT_DIR/ssh-$role.gitconfig"
+    key="$(git config -f "$inc" user.signingkey 2>/dev/null || true)"
+    key="${key/#\~/$HOME}"
+    if [ -n "$key" ] && [ -f "$key" ] && grep -qx "Host $host" "$SNIPPET" 2>/dev/null; then
+      echo "✓ $host: SSH + signing with ${key/#$HOME/~}"
+    else
+      echo "✗ $host: SSH not set up (git uses HTTPS). fix: dotfiles-ssh-setup"
+      rc=1
+    fi
+  done
+  exit "$rc"
+fi
+
+for tool in ssh ssh-keygen ssh-add gh git; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "✗ $tool is not installed" >&2
+    exit 2
+  fi
+done
+if [ ! -t 0 ]; then
+  echo "✗ dotfiles-ssh-setup needs a terminal (key passphrase, gh browser login)" >&2
+  exit 2
+fi
+mkdir -p "$SSH_DIR/config.d" "$GIT_DIR"
+chmod 700 "$SSH_DIR" "$SSH_DIR/config.d"
+
+KC=()
+[ "$OS" = darwin ] && KC=(-o UseKeychain=yes)
+
+# ssh with only the options given here (never ~/.ssh/config), so a test
+# proves exactly what the snippet will configure.
+bare_ssh() { # host hostname port [ssh options...]
+  local host="$1" hn="$2" port="$3"
+  shift 3
+  ssh -T -F /dev/null -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+    -o HostKeyAlias="$host" -o HostName="$hn" -o Port="$port" "$@" "git@$host" 2>&1 </dev/null
+}
+
+reachable() { # host hostname port: did an SSH server answer?
+  local out
+  out="$(bare_ssh "$1" "$2" "$3" -o BatchMode=yes -o PubkeyAuthentication=no \
+    -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)"
+  grep -qiE "permission denied|successfully authenticated" <<<"$out"
+}
+
+login_with() { # host hostname port key: GitHub login the key signs in as
+  bare_ssh "$1" "$2" "$3" -o IdentitiesOnly=yes -o IdentityFile="$4" \
+    -o AddKeysToAgent=yes ${KC[@]+"${KC[@]}"} |
+    sed -nE 's/^Hi ([A-Za-z0-9-]+)!.*successfully authenticated.*/\1/p' | head -n1
+}
+
+gh_login() { # host: account gh is logged in as, empty if none
+  local out
+  out="$(gh api --hostname "$1" user -q .login 2>/dev/null)" || return 0
+  case "$out" in "" | *[!A-Za-z0-9-]*) return 0 ;; esac
+  printf '%s\n' "$out"
+}
+
+gh_has_key() { # host endpoint pubkey-file: is this key registered there?
+  local body keys
+  body="$(awk '{print $2}' "$3")"
+  keys="$(gh api --hostname "$1" "$2" --paginate -q '.[].key' 2>/dev/null | awk '{print $2}')"
+  [ -n "$body" ] && grep -qxF "$body" <<<"$keys"
+}
+
+gh_scopes_ok=()
+gh_refresh() { # host: grant gh the key scopes once per host
+  local h
+  for h in ${gh_scopes_ok[@]+"${gh_scopes_ok[@]}"}; do [ "$h" = "$1" ] && return 0; done
+  echo "  gh needs permission to manage SSH keys on $1 (browser opens)"
+  gh auth refresh --hostname "$1" -s admin:public_key,admin:ssh_signing_key &&
+    gh_scopes_ok+=("$1")
+}
+
+gh_add_key() { # host type pubkey-file
+  local title
+  title="$(hostname -s 2>/dev/null || echo machine) (dotfiles)"
+  GH_HOST="$1" gh ssh-key add "$3" --type "$2" --title "$title" >/dev/null 2>&1 && return 0
+  gh_refresh "$1" || return 1
+  GH_HOST="$1" gh ssh-key add "$3" --type "$2" --title "$title" >/dev/null 2>&1
+}
+
+in_agent() { # key: is it loaded in ssh-agent?
+  local fp
+  fp="$(ssh-keygen -lf "$1.pub" 2>/dev/null | awk '{print $2}')"
+  [ -n "$fp" ] && grep -qF "$fp" <<<"$(ssh-add -l 2>/dev/null)"
+}
+
+candidates() { # role: role key first, then every other key pair in ~/.ssh
+  local role="$1" own="$SSH_DIR/id_ed25519_$1" pub priv other
+  [ -f "$own" ] && [ -f "$own.pub" ] && echo "$own"
+  for pub in "$SSH_DIR"/*.pub; do
+    priv="${pub%.pub}"
+    [ -f "$priv" ] || continue
+    [ "$priv" = "$own" ] && continue
+    for other in "${ROLES[@]}"; do
+      [ "$other" != "$role" ] && [ "$priv" = "$SSH_DIR/id_ed25519_$other" ] && continue 2
+    done
+    echo "$priv"
+  done
+}
+
+BLOCKS=""
+DONE=0
+rc=0
+for i in "${!ROLES[@]}"; do
+  role="${ROLES[$i]}" host="${HOSTS[$i]}" email="${EMAILS[$i]}" expect="${EXPECTS[$i]}"
+  echo "→ $host ($role)"
+
+  # 1. Port: 22, else GitHub's ssh.github.com:443 for networks that block 22.
+  hn="$host" port=22
+  if ! reachable "$host" "$host" 22; then
+    if [ "$host" = github.com ] && reachable github.com ssh.github.com 443; then
+      hn=ssh.github.com port=443
+    else
+      echo "✗ $host: no SSH server answered (network blocks SSH?). git stays on HTTPS."
+      rc=1
+      continue
+    fi
+  fi
+
+  # 2. The account: gh's login for this host (the one git already uses).
+  want="$(gh_login "$host")"
+  if [ -z "$want" ]; then
+    echo "✗ $host: gh is not logged in. fix: dotfiles-gh-login, then re-run"
+    rc=1
+    continue
+  fi
+  if [ -n "$expect" ] && [ "$want" != "$expect" ]; then
+    echo "✗ $host: gh is logged in as '$want', expected '$expect'. fix: dotfiles-gh-login"
+    rc=1
+    continue
+  fi
+
+  # 3. Reuse a key that already signs in as that account.
+  key=""
+  while IFS= read -r cand; do
+    [ -n "$cand" ] || continue
+    if [ "$(login_with "$host" "$hn" "$port" "$cand")" = "$want" ]; then
+      key="$cand"
+      echo "  key ${key/#$HOME/~} already signs in as $want: reusing it"
+      break
+    fi
+  done < <(candidates "$role")
+
+  # 4. Otherwise make this role's key and upload it.
+  if [ -z "$key" ]; then
+    key="$SSH_DIR/id_ed25519_$role"
+    if [ ! -f "$key" ]; then
+      echo "  creating $key (choose a passphrase; macOS Keychain remembers it)"
+      if ! ssh-keygen -q -t ed25519 -f "$key" \
+        -C "${email:-$want} ($role, $(hostname -s 2>/dev/null))"; then
+        echo "✗ $host: ssh-keygen failed"
+        rc=1
+        continue
+      fi
+    fi
+    if ! gh_has_key "$host" user/keys "$key.pub"; then
+      if ! gh_add_key "$host" authentication "$key.pub"; then
+        echo "✗ $host: could not upload ${key/#$HOME/~}.pub. Add it by hand: https://$host/settings/keys"
+        rc=1
+        continue
+      fi
+      echo "  uploaded ${key/#$HOME/~}.pub to $want for sign-in"
+    fi
+    if [ "$(login_with "$host" "$hn" "$port" "$key")" != "$want" ]; then
+      echo "✗ $host: ${key/#$HOME/~} still does not sign in as $want. git stays on HTTPS."
+      rc=1
+      continue
+    fi
+  fi
+
+  # 5. Keep it loaded (Keychain holds the passphrase on macOS).
+  if ! in_agent "$key"; then
+    if [ "$OS" = darwin ]; then ssh-add -q --apple-use-keychain "$key"; else ssh-add -q "$key"; fi ||
+      echo "  ! could not add the key to ssh-agent (git will ask for the passphrase)"
+  fi
+
+  # 6. Same key signs commits. Upload so GitHub shows them as Verified.
+  if ! gh_has_key "$host" user/ssh_signing_keys "$key.pub"; then
+    if gh_add_key "$host" signing "$key.pub"; then
+      echo "  registered ${key/#$HOME/~}.pub as $want's signing key"
+    else
+      echo "  ! could not register the signing key on $host (commits are signed but show Unverified)"
+    fi
+  fi
+
+  # 7. This folder's git: SSH remotes + signed commits and tags.
+  cat >"$GIT_DIR/ssh-$role.gitconfig" <<EOF
+# Written by dotfiles-ssh-setup (re-run it to refresh; delete this file to go
+# back to HTTPS and unsigned commits in ~/Programming/${DIRS[$i]}).
+[user]
+    signingkey = ${key/#$HOME/~}.pub
+[gpg]
+    format = ssh
+[gpg "ssh"]
+    allowedSignersFile = ${SIGNERS/#$HOME/~}
+[commit]
+    gpgsign = true
+[tag]
+    gpgsign = true
+[url "git@$host:"]
+    insteadOf = https://$host/
+EOF
+  signer="${email:-$want} $(awk '{print $1" "$2}' "$key.pub")"
+  touch "$SIGNERS"
+  grep -qxF "$signer" "$SIGNERS" || echo "$signer" >>"$SIGNERS"
+  gh config set --host "$host" git_protocol ssh >/dev/null 2>&1 || true
+
+  BLOCKS+="
+Host $host
+    HostName $hn
+    Port $port
+    HostKeyAlias $host
+    User git
+    IdentityFile ${key/#$HOME/~}
+    IdentitiesOnly yes
+"
+  DONE=$((DONE + 1))
+  echo "✓ $host: SSH + signing with ${key/#$HOME/~} (port $port)"
+done
+
+# 8. ~/.ssh/config.d/dotfiles holds only what was proven above. Host * last.
+if [ "$DONE" -gt 0 ]; then
+  {
+    echo "# Written by dotfiles-ssh-setup; re-run it instead of editing."
+    printf '%s' "$BLOCKS"
+    echo
+    echo "Host *"
+    echo "    AddKeysToAgent yes"
+    [ "$OS" = darwin ] && echo "    UseKeychain yes"
+  } >"$SNIPPET"
+  chmod 600 "$SNIPPET"
+
+  # Your own ~/.ssh/config is kept; only the Include line is added on top.
+  cfg="$SSH_DIR/config"
+  if ! grep -qxF "Include config.d/dotfiles" "$cfg" 2>/dev/null; then
+    if [ -f "$cfg" ]; then
+      cp -p "$cfg" "$cfg.before-dotfiles"
+      {
+        echo "Include config.d/dotfiles"
+        echo
+        cat "$cfg.before-dotfiles"
+      } >"$cfg"
+      echo "  added 'Include config.d/dotfiles' atop ~/.ssh/config (backup: ~/.ssh/config.before-dotfiles)"
+    else
+      echo "Include config.d/dotfiles" >"$cfg"
+    fi
+    chmod 600 "$cfg"
+  fi
+fi
+exit "$rc"
